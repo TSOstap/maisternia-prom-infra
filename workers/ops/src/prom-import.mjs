@@ -5,7 +5,7 @@
  *   • POST /products/import_url — оновлюються лише ціна, наявність і знижка (updated_fields);
  *     товари, яких немає у файлі, — «Залишити без змін» (mark_missing_product_as: none), інакше Prom сховав би
  *     «Товари для дому» (друге посилання кабінету); «Оновити примусово» вимкнено — Prom бере лише змінені позиції;
- *   • GET /products/import/status/{id} — результат (SUCCESS / PARTIAL / FATAL і лічильники).
+ *   • GET /products/import/status/{id} — результат (SUCCESS / PARTIAL / FATAL / FAIL і лічильники).
  *  Межі (довідка Prom «Імпорт позицій із файла»: ручний імпорт — до 10 разів на добу, далі кожен наступний через 2 год):
  *  не частіше ніж раз на 2 год і не більше 6 на добу (за київським часом) — із запасом на ручні імпорти власника.
  *  Секрети Worker: PROM_API_TOKEN (токен кабінету, права «Продукти та групи»), PROM_FEED_URL (точна адреса нашого YML, як у кабінеті).
@@ -34,7 +34,11 @@ export const PROM_IMPORT = Object.freeze({
   fields: Object.freeze(["price", "presence", "discount"]),
 });
 const MIN = 60_000;
-const FINAL = new Set(["SUCCESS", "PARTIAL", "FATAL"]);
+/** 29.11 (власник «так»): імпорт упав і нічого не оновив — Prom віддає FATAL або FAIL (29.11 12:55: файл дійшов обрізаним —
+ *  «Premature end of data», код 3011; 27.11 — код 7 «критическая ошибка»). До цього FAIL не вважався фіналом, і сервер 3 год
+ *  (staleMinutes) тримав такий імпорт «поточним», не запускаючи нових. */
+const FAILED = new Set(["FATAL", "FAIL"]);
+export const isFailedStatus = (status) => FAILED.has(String(status || ""));
 /** Лише наш YML на сервері mm-ops: /yml/<FEED_KEY>.xml (захист від імпорту чужої адреси через помилку в секреті). */
 export const OUR_FEED_RE = /^https:\/\/[a-z0-9.-]+\/yml\/[A-Za-z0-9_-]{24,}\.xml$/;
 
@@ -63,10 +67,12 @@ export function decidePromImport({ st = {}, changedAt, now, busy = "" }) {
   if (busy) return { go: false, result: "BUSY", message: busy + " — імпорт після завершення" };
   if (now < Number(st.retryAt || 0)) return { go: false, result: "PAUSE", message: `пауза після помилки до ${kyivTime(st.retryAt)}` };
   const gapEnd = Number(st.lastAt || 0) + PROM_IMPORT.minGapMinutes * MIN;
-  if (now < gapEnd) return { go: false, result: "GAP", message: `попередній імпорт о ${kyivTime(st.lastAt)} — наступний не раніше ${kyivTime(gapEnd)}` };
+  // 29.11 (власник «так»): після імпорту, що впав (FAIL / FATAL), — один повтор без 2-годинної паузи (Prom нічого не оновив).
+  const afterFail = Boolean(st.retryAfterFail);
+  if (now < gapEnd && !afterFail) return { go: false, result: "GAP", message: `попередній імпорт о ${kyivTime(st.lastAt)} — наступний не раніше ${kyivTime(gapEnd)}` };
   const day = kyivDay(now), count = st.day === day ? Number(st.count) || 0 : 0;
   if (count >= PROM_IMPORT.maxPerDay) return { go: false, result: "LIMIT", message: `сьогодні вже ${count} автоімпортів (межа ${PROM_IMPORT.maxPerDay}) — наступний завтра; ціни підхопить і автоімпорт кабінету` };
-  return { go: true, result: "START", day, count };
+  return { go: true, result: "START", day, count, afterFail };
 }
 
 const readJson = async (r) => { const t = await r.text(); try { return { j: JSON.parse(t), t }; } catch { return { j: null, t }; } };
@@ -99,9 +105,9 @@ export async function promImportStatus({ token, id, fetchImpl }) {
 /** 18.11 (перший живий запуск): Prom віддає PARTIAL ще під час обробки (лічильники 0 з 5472), а потім — PARTIAL з повними
  *  лічильниками (оновлено 4 + без змін 5468 = 5472). 18.11 10:08: на початку обробки (~15 хв) Prom віддає й SUCCESS з нулями
  *  (усього 0), далі PARTIAL 0 / 5472, потім повні лічильники. Тому SUCCESS / PARTIAL — фінал лише коли оброблено всі позиції;
- *  FATAL — одразу. Завислий імпорт закриває staleMinutes. */
+ *  FATAL / FAIL — одразу (29.11). Завислий імпорт закриває staleMinutes. */
 export function isFinal(status, c = {}) {
-  if (status === "FATAL") return true;
+  if (isFailedStatus(status)) return true;
   if ((status !== "SUCCESS" && status !== "PARTIAL") || !(Number(c.total) > 0)) return false;
   const n = (v) => Number(v) || 0;
   const done = Math.max(n(c.imported), n(c.updated) + n(c.created));
@@ -129,7 +135,7 @@ export async function hideInProm({ token, ids, fetchImpl }) {
 
 /** Короткий підсумок для власника (меню «Стан останньої операції»). */
 export function statusText(s) {
-  const word = { SUCCESS: "готово", PARTIAL: "готово (статус Prom PARTIAL)", FATAL: "помилка" }[s.status] || s.status || "невідомо";
+  const word = { SUCCESS: "готово", PARTIAL: "готово (статус Prom PARTIAL)", FATAL: "помилка", FAIL: "помилка (статус Prom FAIL)" }[s.status] || s.status || "невідомо";
   const c = s.counts || {};
   const parts = [];
   if (c.updated != null) parts.push(`оновлено ${c.updated}`);

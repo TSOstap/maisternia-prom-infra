@@ -253,3 +253,78 @@ test("автоімпорт у mm-ops: PARTIAL під час обробки — �
   const bare = new OpsCore(fakeStorage(), ENV, { now: () => c.t, fetchImpl });
   assert.equal((await bare.promImportAdmin({ action: "recheck" })).error.code, "NOTHING");
 });
+
+test("автоімпорт: FAIL (29.11 — Prom отримав обрізаний файл) — фінал, як FATAL; рішення — один повтор без 2-годинної паузи", () => {
+  const zero = { total: 0, imported: 0, updated: 0, notChanged: 0, created: 0, withErrors: 0 };
+  assert.equal(PI.isFinal("FAIL", zero), true);
+  assert.equal(PI.isFinal("FAIL", {}), true);
+  assert.equal(PI.isFailedStatus("FAIL"), true);
+  assert.equal(PI.isFailedStatus("FATAL"), true);
+  assert.equal(PI.isFailedStatus("PARTIAL"), false);
+  assert.equal(PI.isFailedStatus(undefined), false);
+  assert.equal(PI.statusText({ status: "FAIL", counts: zero }), "помилка (статус Prom FAIL) — оновлено 0, без змін 0, усього 0");
+  const now = Date.parse("2026-11-29T11:00:00Z");
+  const base = { on: true, importedChangedAt: 0, lastAt: now - 10 * M };
+  const d = (st) => PI.decidePromImport({ st, changedAt: now - 20 * M, now });
+  assert.equal(d(base).result, "GAP", "без помилки — 2-годинна пауза, як і була");
+  const r = d({ ...base, retryAfterFail: true });
+  assert.equal(r.result, "START"); assert.equal(r.afterFail, true);
+  assert.equal(d({ ...base, retryAfterFail: true, day: PI.kyivDay(now), count: 6 }).result, "LIMIT", "межа 6 на добу діє і для повтору");
+  assert.equal(d({ ...base, retryAfterFail: true, retryAt: now + M }).result, "PAUSE", "пауза після помилки запуску діє і для повтору");
+});
+
+test("автоімпорт у mm-ops: Prom віддав FAIL — фід знову не імпортований, повтор за 5 хв без паузи 2 год; впав і повтор — далі звичайний розклад", { skip }, async () => {
+  const c = { t: Date.parse("2026-11-29T10:50:00Z") };
+  const calls = { post: [] };
+  let reply = { status: "FAIL", total: 0, imported: 0, updated: 0, not_changed: 0, with_errors_count: 0 };
+  let nextId = 1;
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith("/products/import_url")) { calls.post.push(JSON.parse(init.body)); return new Response(JSON.stringify({ id: "f" + nextId++, status: "success" }), { status: 200 }); }
+    if (u.includes("/products/import/status/")) return new Response(JSON.stringify(reply), { status: 200 });
+    throw new Error("неочікувана адреса: " + u);
+  };
+  const storage = fakeStorage();
+  const core = new OpsCore(storage, ENV, { now: () => c.t, fetchImpl });
+  const changedAt = c.t - M;
+  core.feed.putMeta({ ver: 181, count: 5615, changedAt });
+  await core.promImportAdmin({ action: "on" });
+  c.t += M; await core.alarm();
+  let st = core.promImportGet();
+  assert.equal(calls.post.length, 1); assert.equal(st.current.id, "f1"); assert.equal(st.importedChangedAt, changedAt);
+
+  // Через 5 хв — FAIL: імпорт завершено з помилкою, фід знову «не імпортований», повтор за 5 хв (а не 3 год «ще виконується»).
+  c.t += 5 * M; await core.alarm();
+  st = core.promImportGet();
+  assert.equal(st.current, null); assert.equal(st.last.result, "FAIL");
+  assert.match(st.last.message, /помилка \(статус Prom FAIL\).*повтор за 5 хв/);
+  assert.equal(st.importedChangedAt, 0, "як до запуску");
+  assert.equal(st.retryAfterFail, true);
+  assert.equal(await storage.getAlarm(), c.t + 5 * M);
+
+  // Через 5 хв — повтор, хоча від першого запуску минуло лише 10 хв (пауза 2 год не діє).
+  c.t += 5 * M; await core.alarm();
+  st = core.promImportGet();
+  assert.equal(calls.post.length, 2); assert.equal(st.current.id, "f2"); assert.equal(st.count, 2);
+  assert.match(st.last.message, /повтор після помилки/);
+  assert.equal(st.retryAfterFail, false);
+
+  // Повтор теж FAIL — далі звичайний розклад: за 15 хв нового імпорту немає (пауза 2 год).
+  c.t += 5 * M; await core.alarm();
+  st = core.promImportGet();
+  assert.equal(st.current, null); assert.equal(st.last.result, "FAIL");
+  assert.match(st.last.message, /повтор за звичайним розкладом/);
+  assert.equal(st.retryAfterFail, false); assert.equal(st.importedChangedAt, 0);
+  c.t += 15 * M; await core.alarm();
+  assert.equal(calls.post.length, 2); assert.equal(core.promImportGet().check.result, "GAP");
+
+  // Минуло 2 год від повтору — фід досі не імпортований → новий імпорт; SUCCESS — фід імпортовано.
+  c.t = st.lastAt + 121 * M;
+  const due = core.promImportGet().nextAt; if (c.t < due) c.t = due;
+  await core.alarm();
+  assert.equal(calls.post.length, 3);
+  reply = { status: "SUCCESS", total: 5615, imported: 1, updated: 1, not_changed: 5614, with_errors_count: 0 };
+  c.t += 5 * M; await core.alarm();
+  st = core.promImportGet();
+  assert.equal(st.current, null); assert.equal(st.last.result, "SUCCESS"); assert.equal(st.importedChangedAt, changedAt);
+});

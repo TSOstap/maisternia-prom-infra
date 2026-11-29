@@ -18,7 +18,7 @@ import { ownerSummary } from "../../../src/pipeline/ops-summary.mjs";
 import { FeedStore, runFeedJob, serveFeed } from "./yml-feed.mjs";
 import { horoshopMeta } from "../../../src/pipeline/horoshop-source.mjs";
 import { excelIsNewer } from "../../../src/core/horoshop.mjs";
-import { GONE, hideInProm, PROM_IMPORT_KEY, PROM_IMPORT, promImportReady, decidePromImport, startPromImport, promImportStatus, statusText, kyivTime } from "./prom-import.mjs";
+import { GONE, hideInProm, PROM_IMPORT_KEY, PROM_IMPORT, promImportReady, decidePromImport, startPromImport, promImportStatus, statusText, kyivTime, isFailedStatus } from "./prom-import.mjs";
 
 export const OPS = Object.freeze({
   transfer: "Перенести затверджені",
@@ -541,7 +541,14 @@ export class OpsCore {
       const from = kyivTime(st.current.at);
       if (now - st.current.at < PROM_IMPORT.statusAfterMinutes * MIN) { this.metaPut(PROM_IMPORT_KEY, { ...st, nextAt: st.current.at + PROM_IMPORT.statusAfterMinutes * MIN }); return; }
       const s = await promImportStatus({ token, id: st.current.id, fetchImpl: this.fetchImpl });
-      if (s.ok && s.final) st = { ...st, current: null, last: { at: now, result: s.status, message: `імпорт від ${from}: ${statusText(s)}`, counts: s.counts, importId: st.current.id } };
+      const cur = st.current;
+      // 29.11 (власник «так»): імпорт упав (FAIL / FATAL) — Prom нічого не оновив. Фід знову «не імпортований» (importedChangedAt —
+      // як до запуску) і один повтор за 5 хв без 2-годинної паузи; якщо впав і повтор — далі звичайний розклад (2 год, ≤ 6 на добу).
+      if (s.ok && s.final && isFailedStatus(s.status)) {
+        const quick = !cur.afterFail;
+        st = { ...st, current: null, importedChangedAt: Number(cur.prevImportedChangedAt) || 0, retryAfterFail: quick, nextAt: now + (quick ? PROM_IMPORT.statusAfterMinutes : PROM_IMPORT.everyMinutes) * MIN, last: { at: now, result: s.status, message: `імпорт від ${from}: ${statusText(s)} — ${quick ? "повтор за 5 хв" : "повтор за звичайним розкладом"}`, counts: s.counts, importId: cur.id } };
+      }
+      else if (s.ok && s.final) st = { ...st, current: null, last: { at: now, result: s.status, message: `імпорт від ${from}: ${statusText(s)}`, counts: s.counts, importId: st.current.id } };
       else if (s.ok && !(Number(s.counts?.total) > 0) && (s.status === "SUCCESS" || s.status === "PARTIAL") && now - st.current.at > PROM_IMPORT.emptyMinutes * MIN) st = { ...st, current: null, last: { at: now, result: "EMPTY", message: `імпорт від ${from}: Prom нічого не оновлював (файл не змінився)`, counts: s.counts, importId: st.current.id } };
       else if (now - st.current.at > PROM_IMPORT.staleMinutes * MIN) st = { ...st, current: null, last: { at: now, result: "UNKNOWN", message: `імпорт від ${from}: статус так і не отримано (${s.ok ? s.status || "без статусу" : s.reason})`, importId: st.current.id } };
       else st = { ...st, nextAt: now + PROM_IMPORT.statusAfterMinutes * MIN };
@@ -553,7 +560,7 @@ export class OpsCore {
     if (!d.go) { this.metaPut(PROM_IMPORT_KEY, { ...st, check: { at: now, result: d.result, message: d.message } }); return; }
     const r = await startPromImport({ token, feedUrl: this.env.PROM_FEED_URL, fetchImpl: this.fetchImpl });
     if (r.ok) {
-      st = { ...st, current: { id: r.id, at: now, changedAt }, lastAt: now, day: d.day, count: d.count + 1, importedChangedAt: changedAt, retryAt: 0, nextAt: now + PROM_IMPORT.statusAfterMinutes * MIN, check: null, last: { at: now, result: "STARTED", message: `імпорт запущено о ${kyivTime(now)} (сьогодні ${d.count + 1}-й з ${PROM_IMPORT.maxPerDay})`, importId: r.id } };
+      st = { ...st, current: { id: r.id, at: now, changedAt, prevImportedChangedAt: Number(st.importedChangedAt) || 0, afterFail: Boolean(d.afterFail) }, lastAt: now, day: d.day, count: d.count + 1, importedChangedAt: changedAt, retryAfterFail: false, retryAt: 0, nextAt: now + PROM_IMPORT.statusAfterMinutes * MIN, check: null, last: { at: now, result: "STARTED", message: `імпорт запущено о ${kyivTime(now)} (сьогодні ${d.count + 1}-й з ${PROM_IMPORT.maxPerDay})` + (d.afterFail ? " — повтор після помилки" : ""), importId: r.id } };
     } else {
       const pause = (r.auth ? PROM_IMPORT.authPauseMinutes : PROM_IMPORT.retryMinutes) * MIN;
       st = { ...st, retryAt: now + pause, check: null, last: { at: now, result: "START_FAILED", message: "не вдалося запустити: " + r.reason + (r.auth ? " — перевірте токен Prom і права «Продукти та групи» (читання і запис)" : "") } };
