@@ -21,6 +21,7 @@ import { enabled as ownerPriorityEnabled, OP_MAIN_COLUMNS, prepareRow, finishRow
 import { STATE_COLUMN, WARNING_MARK_COLUMN, PARAMS_FIELD, acceptSupplier, markCustom, parseParams, hv } from "./field-control.mjs";
 import { WARN_SHEET, pendingActions, CLASSIFY_SHEET, CLASSIFY, pendingClassifications } from "../pipeline/supplier-warnings.mjs";
 import { ARCHIVE_SHEET } from "./archive.mjs";
+import OWNER_PHOTOS from "../../config/owner-photos.json" with { type: "json" };
 /** Рядки архіву «Видалені товари» як об'єкти — лише для «відомих» ID (анти-повторне створення). */
 /** CC R6 (S5, правило 5): стан Catalog Controls для синхронізації й intake — { removed: Set Offer ID (усі видалені, будь-яка стадія),
  *  gate: { check(offer) }, blocked, reasons }. Приймає вихід адаптера (removed / tombstoned) або null. */
@@ -277,10 +278,22 @@ const descKey = (s) => mtKey(mtText(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;/
 const descPart = (sha) => /^s1\.(?:[0-9a-f]{8}\.){6}([0-9a-f]{8})$/.exec(mtText(sha))?.[1] || "";
 const jsonOr = (v, d) => { try { const x = JSON.parse(mtText(v) || "null"); return x ?? d; } catch { return d; } };
 const photoId = (u) => (/images\.prom\.ua\/(\d+)_/.exec(mtText(u)) || [])[1] || mtText(u).trim();
+/** Рішення власника щодо фото окремого товару (config/owner-photos.json, 11.12): { drop: [id фото], first: [id фото] } або null. */
+export const ownerPhotoRule = (id, rules = OWNER_PHOTOS) => rules?.products?.[mtText(id).trim()] || null;
+/** Список постачальника з урахуванням рішення власника: прибрати фото drop, поставити first першими (якщо вони є в постачальника). */
+export function applyOwnerPhotos(pictures, rule) {
+  if (!rule) return pictures;
+  const drop = new Set((rule.drop || []).map(String));
+  const kept = pictures.filter((u) => !drop.has(photoId(u)));
+  const head = (rule.first || []).map(String).map((f) => kept.find((u) => photoId(u) === f)).filter(Boolean);
+  return [...head, ...kept.filter((u) => !head.includes(u))];
+}
 /** Фото постачальника для «Фото JSON». Рішення власника 06.11: той самий набір фото в іншому порядку — лишаємо порядок каталогу
- *  (власник переставив головне фото); змінився набір (додано / прибрано фото) — повний список постачальника. */
-export function supplierPhotos(current, pictures) {
-  const next = pictures.slice(0, 10);
+ *  (власник переставив головне фото); змінився набір (додано / прибрано фото) — повний список постачальника.
+ *  11.12: rule — рішення власника для товару (ownerPhotoRule): фото drop не повертаються, first — першими. */
+export function supplierPhotos(current, pictures, rule = null) {
+  const own = applyOwnerPhotos(pictures, rule);
+  const next = (own.length ? own : pictures).slice(0, 10); // рішення прибрало б усі фото — лишається список постачальника (без фото товар не можна)
   const cur = jsonOr(current, []);
   const ids = (a) => a.map(photoId);
   if (Array.isArray(cur) && cur.length === next.length && cur.every((u) => typeof u === "string")) {
@@ -502,7 +515,7 @@ export function refreshMainRow(row, offer, full, { stamp, skuInUse = () => "", c
   if (full) {
     const model = mtText(full.model).trim();
     if (model) set("Модель", model);
-    if ((full.pictures || []).length) photos = set("Фото JSON", supplierPhotos(r["Фото JSON"], full.pictures));
+    if ((full.pictures || []).length) photos = set("Фото JSON", supplierPhotos(r["Фото JSON"], full.pictures, ownerPhotoRule(id)));
     const rawJson = JSON.stringify((full.params || []).slice(0, 100));
     if (rawJson.length <= CELL_LIMIT && (full.params || []).length) { if (firstRaw) quiet(RAW_PARAMS, rawJson); else rawParams = set(RAW_PARAMS, rawJson); }
     for (const [col, text] of [[RAW_DESC_UA, full.descriptionUa], [RAW_DESC_RU, full.descriptionRu]]) {
