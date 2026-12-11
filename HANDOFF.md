@@ -1,5 +1,14 @@
 # HANDOFF — точка продовження (Claude → Codex або інший агент)
 
+## 11.12.2026: ФОТО ВЛАСНИКА, НОВИНКИ-14, ПАРТІЯ 20 (ТАБЛИЦЯ І YML), КАБІНЕТ ДРОПЕРА, «ЗА ПЕРЕХІД» (№ 147)
+
+- **Фото власника:** `config/owner-photos.json` — `{ products: { <Offer ID>: { drop: [id фото], first: [id фото] } } }`; `supplierPhotos(current, pictures, ownerPhotoRule(id))` у refreshMainRow — «Оновити товари» не повертає прибрані фото, нові фото постачальника додаються; рішення прибрало б усі фото → список постачальника. Новий товар у правило — запис у config + коміт (ops бере main).
+- ПАСТКА: імпорт кабінету Prom (налаштування імпорту) має галочку «Фото» — фото товару, змінене лише в кабінеті, імпорт поверне з YML. Міняти і в таблиці («Фото JSON» — owner-edits).
+- ПАСТКА: кнопки сервера (workflow ops.yml) запускаються з `main` (GITHUB_REF у workers/ops/wrangler.jsonc); код, потрібний кнопкам, — у main (fast-forward з feature/server-ops).
+- **Партія 20:** конвеєр scratchpad `p20/` (`mk20.cjs`; `p20/parse-owner.cjs` — № 1230 «с» → 1748404788), звірка цифр `p20/verify/*.json` → `p20/decisions.md`, запис `p20/chain-noimp.sh`. Аудит `2026-12-11/партія-20/`.
+- **Новинки-14:** `n1211/` (read.mjs, items.cjs, kwadd.mjs → kw/w/new-q14.json, plan.cjs, names-plan.mjs, chain-noimp.sh). УВАГА: 11.12 kwadd спершу записав у kw/w/new-q13.json (перезаписано; дані новинок-13 — у плані черги Аудит 2026-12-08).
+- **Ціни:** аналіз за новими правилами — scratchpad `k1211/` (mklist, collect ×2, oploop/opcheck — «isOperating», an.mjs «нормальна ціна», build-plan.mjs); без «так» власника не записувати; GEA 400 — HOLD.
+
 ## 10.12.2026 ~22:15–23:30: ВІДПОВІДІ ВЛАСНИКА ПО ПАРТІЯХ 18–19 (№ 146) І ІМПОРТ ПАРТІЙ 18–19 У PROM
 
 - Правки: `p19/` і `p18/` (edits / ru / drop / cardfix / rename / `cat-override.json`), план — `p19/план2.json` + `p18/план2.json` + категорія PT-1718 + назва Vitals → `Аудит/2026-12-10/правки-18-19/план.json`, запис — `p19/chain-fix.sh`.
