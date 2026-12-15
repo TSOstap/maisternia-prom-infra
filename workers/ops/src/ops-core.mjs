@@ -18,6 +18,7 @@ import { ownerSummary } from "../../../src/pipeline/ops-summary.mjs";
 import { FeedStore, runFeedJob, serveFeed } from "./yml-feed.mjs";
 import { horoshopMeta } from "../../../src/pipeline/horoshop-source.mjs";
 import { excelIsNewer } from "../../../src/core/horoshop.mjs";
+import { nextHoroshopSlot } from "../../../src/core/horoshop-api.mjs";
 import { GONE, hideInProm, PROM_IMPORT_KEY, PROM_IMPORT, promImportReady, decidePromImport, startPromImport, promImportStatus, statusText, kyivTime, isFailedStatus } from "./prom-import.mjs";
 
 export const OPS = Object.freeze({
@@ -55,6 +56,10 @@ export const HOROSHOP_CHECK_MINUTES = 15;
 /** Новий Excel уже є, але йде інша операція — перевірити ще раз через 3 хв (25.11). */
 export const HOROSHOP_RETRY_MINUTES = 3;
 export const HOROSHOP_BY = "Хорошоп (перевірка кожні 15 хв)";
+/** 15.12.2026 (власник «роби»): Хорошоп API — «Оновити з Хорошопу» за розкладом (київський час, horoshop-api.mjs HOROSHOP_SLOTS) замість
+ *  перевірки дати Excel. Вмикається змінною HOROSHOP_API = "1" (wrangler.jsonc) після секретів GitHub; збій API → GitHub бере Excel. */
+export const HOROSHOP_API_BY = "Хорошоп API (розклад)";
+const horoshopApiMode = (env) => String(env?.HOROSHOP_API || "") === "1";
 const ACTIVE = new Set(["DISPATCHING", "QUEUED", "RUNNING"]);
 /** Після цього часу без звісток запуск вважається завислим (job ops.yml має timeout-minutes 60) — кнопка знову доступна.
  *  Захист таблиці від цього не залежить: оренда W2 і журнал операцій не дадуть двом записувачам писати одночасно. */
@@ -390,7 +395,7 @@ export class OpsCore {
     if (gq?.queue?.length) times.push(Math.max(now + 1000, Number(gq.nextAt) || now + 1000));
     const pi = this.metaGet(PROM_IMPORT_KEY);
     if (pi?.on) times.push(Math.max(now + 1000, Number(pi.nextAt) || now + MIN));
-    if (this.env.HOROSHOP_EXCEL_URL) times.push(Math.max(now + 1000, Number(this.metaGet(HOROSHOP_CHECK_KEY)?.nextAt) || now + MIN));
+    if (this.env.HOROSHOP_EXCEL_URL || horoshopApiMode(this.env)) times.push(Math.max(now + 1000, Number(this.metaGet(HOROSHOP_CHECK_KEY)?.nextAt) || now + MIN));
     if (times.length) await this.storage.setAlarm(Math.min(...times)); else await this.storage.deleteAlarm();
   }
   /** Alarm: страховий наступний alarm (збій не зупиняє розклад) → черга «Цін» → автопошук, якщо настав його час → точний наступний
@@ -420,10 +425,12 @@ export class OpsCore {
     // 25.11 (власник «так»): перед автоперевіркою новинок; новий Excel чекає на іншу операцію — повтор через 3 хв, новинки не запускаються.
     const hc = this.metaGet(HOROSHOP_CHECK_KEY) || {};
     let excelWaits = hc.last?.newer === true && (!hc.last?.state || hc.last.state === "BUSY");
-    if (!job && !fj && this.env.HOROSHOP_EXCEL_URL && now >= (Number(hc.nextAt) || 0) - 5000) {
-      this.metaPut(HOROSHOP_CHECK_KEY, { ...hc, nextAt: now + HOROSHOP_CHECK_MINUTES * MIN });
+    const apiMode = horoshopApiMode(this.env);
+    if (!job && !fj && (this.env.HOROSHOP_EXCEL_URL || apiMode) && now >= (Number(hc.nextAt) || 0) - 5000) {
+      this.metaPut(HOROSHOP_CHECK_KEY, { ...hc, nextAt: apiMode ? nextHoroshopSlot(now) : now + HOROSHOP_CHECK_MINUTES * MIN });
       let h, b = null;
-      try { h = await this.horoshopNewer(); if (h.newer && !this.activeRun(this.now())) b = await this.button({ op: "horoshop", by: HOROSHOP_BY }); }
+      // API-режим: за розкладом завжди «Оновити з Хорошопу» (дані не мають дати зміни); зайнято — повтор за 3 хв (як для нового Excel).
+      try { h = apiMode ? { newer: true, reason: "розклад Хорошоп API" } : await this.horoshopNewer(); if (h.newer && !this.activeRun(this.now())) b = await this.button({ op: "horoshop", by: apiMode ? HOROSHOP_API_BY : HOROSHOP_BY }); }
       catch (e) { h = { newer: false, reason: "помилка: " + String(e?.message || e).slice(0, 120) }; }
       excelWaits = h?.newer === true && (!b || b.state === "BUSY");
       this.metaPut(HOROSHOP_CHECK_KEY, { ...this.metaGet(HOROSHOP_CHECK_KEY), ...(excelWaits ? { nextAt: now + HOROSHOP_RETRY_MINUTES * MIN } : {}), last: { at: now, newer: !!h?.newer, lastModified: h?.lastModified || "", reason: h?.reason || "", state: b?.state || "" } });

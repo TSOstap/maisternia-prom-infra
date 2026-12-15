@@ -59,6 +59,9 @@ jobs:
           MM_OPS_RUNNER_KEY: ${{ secrets.MM_OPS_RUNNER_KEY }}
           MM_SUPPLIER_FEED_URL: ${{ secrets.MM_SUPPLIER_FEED_URL }}
           MM_HOROSHOP_EXCEL_URL: ${{ secrets.MM_HOROSHOP_EXCEL_URL }}
+          MM_HOROSHOP_DOMAIN: ${{ secrets.MM_HOROSHOP_DOMAIN }}
+          MM_HOROSHOP_LOGIN: ${{ secrets.MM_HOROSHOP_LOGIN }}
+          MM_HOROSHOP_PASSWORD: ${{ secrets.MM_HOROSHOP_PASSWORD }}
         run: |
           command -v gcloud >/dev/null || { echo "На runner немає gcloud"; exit 2; }
           node tools/ops-run.mjs --op="$OP"
