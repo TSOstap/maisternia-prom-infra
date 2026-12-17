@@ -74,6 +74,19 @@ test("рішення власника: додані фото (add) — післ�
   assert.equal(JSON.parse(supplierPhotos("", many, { add: [x(1), x(2)] })).length, 10);
 });
 
+// Рішення власника 17.12 (партія 29): нове фото з сайту виробника «ставимо першим», решта без порядку — після нашого першого.
+test("рішення власника: first вказує на фото з add — воно перше, решта add — після нашого першого", () => {
+  const x = (n) => `https://maker.example/img_${n}.png`;
+  const rule = { first: [x(1)], add: [x(1), x(2), x(3)] };
+  assert.deepEqual(applyOwnerPhotos([u(1), u(2)], rule), [x(1), u(1), x(2), x(3), u(2)]);
+  const ours = JSON.stringify([x(1), u(1), x(2), x(3), u(2)]);
+  assert.equal(supplierPhotos(ours, [u(1), u(2)], rule), ours); // «Оновити товари» нічого не міняє
+  // лише first з add, без інших доданих
+  assert.deepEqual(applyOwnerPhotos([u(1), u(2)], { first: [x(1)], add: [x(1)] }), [x(1), u(1), u(2)]);
+  // постачальник без фото — додані власником лишаються в порядку
+  assert.deepEqual(applyOwnerPhotos([], rule), [x(1), x(2), x(3)]);
+});
+
 test("рішення власника партії 27 — у config/owner-photos.json", () => {
   const add = ownerPhotoRule("1659376294");
   assert.equal(add.add.length, 5);

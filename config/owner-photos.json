@@ -53,6 +53,31 @@
         "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+4.jpg"
       ],
       "decision": "17.12.2026, партія 28 № 1640 Intertool PT-1504: власник дописав 5 фото з intertool.ua без порядку → після нашого першого; у фід — ті самі файли без «/resize» (640×640, краща якість); оригінали — Матеріали/Фото/1852421627 — Intertool PT-1504"
+    },
+    "1885846507": {
+      "first": [
+        "https://gtm-ukraine.com.ua/image/cache/catalog/product-ton5/ca7e7606fdcc3047dbc02c55d7b43945-1000x1000.png"
+      ],
+      "add": [
+        "https://gtm-ukraine.com.ua/image/cache/catalog/product-ton5/ca7e7606fdcc3047dbc02c55d7b43945-1000x1000.png",
+        "https://gtm-ukraine.com.ua/image/cache/catalog/product-ton5/266e339641fdd9470a90b604fa0b27e5-1000x1000.png",
+        "https://gtm-ukraine.com.ua/image/cache/catalog/product-ton5/987b593da6f6c30a50b081857741a05e-1000x1000.png",
+        "https://gtm-ukraine.com.ua/image/cache/catalog/product-ton5/e34ac39ec8ae329c02158fbe5923d7c3-1000x1000.png",
+        "https://gtm-ukraine.com.ua/image/cache/catalog/product-ton5/234148aa3ad2fa72f079bec426fdbf7a-1000x1000.png"
+      ],
+      "decision": "17.12.2026, партія 29 № 1752 GTM FM100E: власник дописав 5 фото з gtm-ukraine.com.ua (беремо PNG-версії тих самих зображень), перше — «ставимо першим фото», решта без порядку → після нашого першого"
+    },
+    "1893631869": {
+      "add": [
+        "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:ANd9GcRaYkkTuZc_HsZqh41T_Gor7yKuWmDjiHakve02dP-b4KaKDeRAIuueg157Uvcx2d3L-oWMc8ETtNSM42CtJiQ133XFy0nNmw"
+      ],
+      "decision": "17.12.2026, партія 29 № 1774 AL-KO BC 223 B: власник дописав фото (ремінь) без порядку → після нашого першого; формат WEBP — чи прийме Prom, перевірити після планового імпорту"
+    },
+    "1893647430": {
+      "add": [
+        "https://eurotools.ua/files/Prod/276538/images~1~114029_1.1080x1080.png.png"
+      ],
+      "decision": "17.12.2026, партія 29 № 1775 AL-KO BC 400 BS: власник дописав фото (ручка й ремінь) без порядку → після нашого першого; формат WEBP — чи прийме Prom, перевірити після планового імпорту"
     }
   }
 }

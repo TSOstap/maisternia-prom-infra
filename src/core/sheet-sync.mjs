@@ -285,13 +285,19 @@ export function applyOwnerPhotos(pictures, rule) {
   if (!rule) return pictures;
   const drop = new Set((rule.drop || []).map(String));
   const kept = pictures.filter((u) => !drop.has(photoId(u)));
-  const head = (rule.first || []).map(String).map((f) => kept.find((u) => photoId(u) === f)).filter(Boolean);
+  // 17.12.2026 (партія 29): first може вказувати й на фото з add (повний URL) — тоді воно стає першим.
+  const addAll = (rule.add || []).map(String).filter(Boolean);
+  const head = (rule.first || []).map(String)
+    .map((f) => kept.find((u) => photoId(u) === f) || addAll.find((a) => photoId(a) === photoId(f)))
+    .filter(Boolean);
   const ordered = [...head, ...kept.filter((u) => !head.includes(u))];
   // 17.12.2026 (партія 27): add — фото власника, яких немає в постачальника (повні URL, напр. з сайту виробника); стають після перших
-  // addAfter фото (за замовчуванням 1 — власник: «якщо я добавляю фото і не пишу порядок — став після нашого першого»).
-  const add = (rule.add || []).map(String).filter((a) => a && !ordered.some((u) => photoId(u) === photoId(a)));
+  // addAfter фото (за замовчуванням — після нашого першого фото: власник: «якщо я добавляю фото і не пишу порядок — став після нашого першого»).
+  const add = addAll.filter((a) => !ordered.some((u) => photoId(u) === photoId(a)));
   if (!add.length) return ordered;
-  const at = Math.min(Number.isInteger(rule.addAfter) && rule.addAfter >= 0 ? rule.addAfter : 1, ordered.length);
+  const ourFirst = ordered.findIndex((u) => !addAll.includes(u));
+  const def = ourFirst < 0 ? ordered.length : ourFirst + 1;
+  const at = Math.min(Number.isInteger(rule.addAfter) && rule.addAfter >= 0 ? rule.addAfter : def, ordered.length);
   return [...ordered.slice(0, at), ...add, ...ordered.slice(at)];
 }
 /** Фото постачальника для «Фото JSON». Рішення власника 06.11: той самий набір фото в іншому порядку — лишаємо порядок каталогу
