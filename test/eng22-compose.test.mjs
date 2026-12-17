@@ -83,7 +83,7 @@ test("F02 × CC: затриманий умовний PUT відкату ПІСЛ
   const store = new L.LocalObjectStore(base.store.root, { casWindow: async (key) => { if (window && key === L.manifestKey("main")) { const f = window; window = null; await f(); } } });
   const x = { ...base, store, ctx: { ...base.ctx, store } };
   assert.equal((await L.update.runUpdate(x.ctx)).feeds[0].state, "PUBLISHED");
-  await fsp.writeFile(x.supplier, x.w.xml.replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 1) + b));
+  await fsp.writeFile(x.supplier, x.w.xml.replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 10) + b) /* 17.12: робоча надбавка −5, округлення вниз з кроком 4 грн — +1 до РРЦ може не змінити ціну */);
   x.clock.now += 60_000;
   assert.equal((await L.update.runUpdate(x.ctx)).feeds[0].state, "PUBLISHED");
   await x.prepareDelete();

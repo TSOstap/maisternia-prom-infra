@@ -76,7 +76,9 @@ function fromFinal0(final0, available, pricing, prosale) {
   if (pricing.whole === true) {
     const step = wholeStep(pricing.discount), keep = 1 - pricing.discount / 100;
     base = Math.floor((raw * (1 + pricing.markup)) / step + 1e-7) * step;
-    if (mtMoney(base * keep) + 1e-9 < final0 - pricing.extra) base += step; // захист «не нижче РРЦ» (за чинних +5 не спрацьовує)
+    // захист «не нижче ефективної РРЦ» — лише для надбавки ≥ 0. Рішення власника 17.12.2026: надбавка −5 (ціна навмисно на 5 грн
+    // нижче РРЦ, далі округлення вниз до 3,99 грн; націнка ProSale зверху лишається) — тоді захист не діє.
+    if (pricing.extra >= 0 && mtMoney(base * keep) + 1e-9 < final0 - pricing.extra) base += step;
     final = mtMoney(base * keep);
   }
   return {

@@ -152,7 +152,10 @@ function expectedPrices(r, price, available, pricing) {
   const own = rowPrices(r, price, available, pricing, ps, drop);
   const variants = [own];
   // № 87 (ціни без копійок): перехідний стан — «Ціни» ще не перерахували рядок, чинні ціни з копійками теж погоджені (не ізолюємо товар).
-  for (const pr of pricing.whole === true ? [pricing, { ...pricing, whole: false }] : [pricing]) {
+  // 17.12.2026 (надбавка −5 замість +5, рішення власника): так само — ціни за попередньою надбавкою (+5, DEFAULT_PRICING) погоджені,
+  // доки «Ціни» не перерахували рядок (товар не ізолюємо, фід не блокуємо).
+  const bases = pricing.extra !== DEFAULT_PRICING.extra ? [pricing, { ...pricing, extra: DEFAULT_PRICING.extra }] : [pricing];
+  for (const pr of bases.flatMap((b) => (b.whole === true ? [b, { ...b, whole: false }] : [b]))) {
     if (pr !== pricing) variants.push(rowPrices(r, price, available, pr, ps, drop));
     if (ps) variants.push(rowPrices(r, price, available, pr, null, drop));
     // Перехідний стан: правило вже записано, а «Ціни» ще не перерахували рядок — чинні стандартні ціни теж погоджені (не ізолюємо товар).

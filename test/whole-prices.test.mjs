@@ -10,6 +10,7 @@ import { renderOffer, patchOfferLive, groupsForYml, objectsFromValues, GROUP_HEA
 import { planRows, LIVE_COLUMNS } from "../src/core/sync-plan.mjs";
 import { parseSupplierText } from "../src/core/supplier-feed.mjs";
 import CONFIG from "../config/default.json" with { type: "json" };
+import { productionConfig, PRODUCTION_PRICE_EXTRA } from "../src/pipeline/production.mjs";
 
 const W = Object.freeze({ ...DEFAULT_PRICING, whole: true });
 const NOW = Date.parse("2026-11-18T12:00:00Z");
@@ -25,6 +26,37 @@ test("№ 87: крок бази — при якому база × (1 − зни�
 test("№ 87: конфіг увімкнено (whole), решта формули без змін", () => {
   assert.equal(CONFIG.pricing.whole, true);
   assert.deepEqual({ ...CONFIG.pricing, whole: undefined }, { ...DEFAULT_PRICING, whole: undefined });
+});
+
+test("17.12.2026: робочий шлях (productionConfig) — надбавка −5, решта формули з конфігу; еталонний конфіг лишається +5", () => {
+  const prod = productionConfig(CONFIG);
+  assert.equal(PRODUCTION_PRICE_EXTRA, -5);
+  assert.equal(prod.pricing.extra, -5);
+  assert.deepEqual({ ...prod.pricing, extra: undefined }, { ...CONFIG.pricing, extra: undefined });
+  assert.equal(CONFIG.pricing.extra, 5);
+});
+
+test("17.12.2026: надбавка −5 — кінцева на 5–8,99 грн нижче РРЦ (округлення вниз, крок 4 грн), захист «не нижче РРЦ» не діє; ProSale — зверху", () => {
+  const M = { ...W, extra: -5 };
+  for (const price of [100, 1476, 7388, 7388.01, 8585, 23999, 99999]) {
+    const p = mtPrices(price, true, M);
+    assert.equal(p.base % 5, 0, `база ${p.base} (${price})`);
+    assert.equal(p.final, p.base * 0.8);
+    const below = Math.round((price - p.final) * 100) / 100;
+    assert.ok(below >= 5 && below < 9, `${price} → ${p.final}: нижче РРЦ на ${below}`);
+  }
+  // GTM JN 503: РРЦ 7388 → 7383 → база 9228,75 → 9225 / кінцева 7380 (−8)
+  assert.deepEqual([mtPrices(7388, true, M).base, mtPrices(7388, true, M).final], [9225, 7380]);
+  // ProSale «Звичайний» (k = 2): від РРЦ − 5 з націнкою тарифу, округлення вниз
+  const ps = { k: 2, rate: 5 };
+  const raw = prosaleFinal(4381 - 5, ps), p = mtPrices(4381, true, M, ps);
+  assert.ok(raw - p.final >= 0 && raw - p.final < 4, `${raw} → ${p.final}`);
+  assert.ok(p.final > 4381, "з націнкою ProSale ціна вища за РРЦ");
+  // «Ціна вручну» — як нова РРЦ, теж −5
+  const m = rowPrices({ [MANUAL_PRICE_COLUMN]: "2000", [MANUAL_ANCHOR_COLUMN]: "1800" }, 1800, true, M);
+  assert.deepEqual([m.rule.kind, m.base, m.final], ["manual", 2490, 1992]);
+  // надбавка ≥ 0 — захист як раніше
+  assert.deepEqual([mtPrices(1002, true, { ...W, extra: 1 }).base, mtPrices(1002, true, { ...W, extra: 1 }).final], [1255, 1004]);
 });
 
 test("№ 87: база кратна 5, кінцева = база × 0,8 ціла; вниз на 0–3,99 грн від формули з копійками; не нижче РРЦ — і в наявності, і без", () => {
