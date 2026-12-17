@@ -43,6 +43,16 @@
         "4300443990"
       ],
       "decision": "17.12.2026, партія 27 № 1373 Felisatti Р-110/1100М(М) Б/У: «поставити першою» (5-те фото); фото Prom власника = фото постачальника побайтно (p27/photos/map.json)"
+    },
+    "1852421627": {
+      "add": [
+        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original.jpg",
+        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+1.jpg",
+        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+2.jpg",
+        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+3.jpg",
+        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+4.jpg"
+      ],
+      "decision": "17.12.2026, партія 28 № 1640 Intertool PT-1504: власник дописав 5 фото з intertool.ua без порядку → після нашого першого; у фід — ті самі файли без «/resize» (640×640, краща якість); оригінали — Матеріали/Фото/1852421627 — Intertool PT-1504"
     }
   }
 }
