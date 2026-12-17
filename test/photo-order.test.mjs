@@ -58,6 +58,30 @@ test("рішення власника для 1760173788 (Stanley STHT77611-0) �
   assert.equal(applyOwnerPhotos(supplier, rule)[0], p(6489769013));
 });
 
+// Рішення власника 17.12 (партія 27): add — фото власника не від постачальника, після першого фото (або після addAfter).
+test("рішення власника: додані фото (add) — після першого, «Оновити товари» їх не прибирає", () => {
+  const x = (n) => `https://maker.example/img_${n}.jpg`;
+  const rule = { add: [x(1), x(2)] };
+  assert.deepEqual(applyOwnerPhotos([u(1), u(2), u(3)], rule), [u(1), x(1), x(2), u(2), u(3)]);
+  const ours = JSON.stringify([u(1), x(1), x(2), u(2), u(3)]);
+  assert.equal(supplierPhotos(ours, [u(1), u(2), u(3)], rule), ours); // той самий набір — без змін
+  // постачальник додав фото — додані власником лишаються
+  assert.equal(supplierPhotos(ours, [u(1), u(2), u(3), u(4)], rule), JSON.stringify([u(1), x(1), x(2), u(2), u(3), u(4)]));
+  // разом із first / drop і власною позицією; дубль уже наявного фото не додається
+  assert.deepEqual(applyOwnerPhotos([u(1), u(2), u(3)], { drop: ["1"], first: ["3"], add: [x(1), u(2)], addAfter: 2 }), [u(3), u(2), x(1)]);
+  // разом не більше 10
+  const many = Array.from({ length: 9 }, (_, i) => u(i + 1));
+  assert.equal(JSON.parse(supplierPhotos("", many, { add: [x(1), x(2)] })).length, 10);
+});
+
+test("рішення власника партії 27 — у config/owner-photos.json", () => {
+  const add = ownerPhotoRule("1659376294");
+  assert.equal(add.add.length, 5);
+  for (const [id, first] of [["1716123625", "6489667947"], ["1740934409", "6489763972"], ["1741954502", "6489691469"], ["1778796624", "4300443990"]]) {
+    assert.deepEqual(ownerPhotoRule(id).first, [first]);
+  }
+});
+
 test("той самий ID фото з іншою назвою файлу — порядок каталогу лишається", () => {
   const ours = JSON.stringify([`https://images.prom.ua/2_a.jpg`, `https://images.prom.ua/1_a.jpg`]);
   assert.equal(supplierPhotos(ours, [`https://images.prom.ua/1_b.jpg`, `https://images.prom.ua/2_b.jpg`]), ours);

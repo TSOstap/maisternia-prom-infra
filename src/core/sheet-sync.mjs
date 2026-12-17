@@ -286,7 +286,13 @@ export function applyOwnerPhotos(pictures, rule) {
   const drop = new Set((rule.drop || []).map(String));
   const kept = pictures.filter((u) => !drop.has(photoId(u)));
   const head = (rule.first || []).map(String).map((f) => kept.find((u) => photoId(u) === f)).filter(Boolean);
-  return [...head, ...kept.filter((u) => !head.includes(u))];
+  const ordered = [...head, ...kept.filter((u) => !head.includes(u))];
+  // 17.12.2026 (партія 27): add — фото власника, яких немає в постачальника (повні URL, напр. з сайту виробника); стають після перших
+  // addAfter фото (за замовчуванням 1 — власник: «якщо я добавляю фото і не пишу порядок — став після нашого першого»).
+  const add = (rule.add || []).map(String).filter((a) => a && !ordered.some((u) => photoId(u) === photoId(a)));
+  if (!add.length) return ordered;
+  const at = Math.min(Number.isInteger(rule.addAfter) && rule.addAfter >= 0 ? rule.addAfter : 1, ordered.length);
+  return [...ordered.slice(0, at), ...add, ...ordered.slice(at)];
 }
 /** Фото постачальника для «Фото JSON». Рішення власника 06.11: той самий набір фото в іншому порядку — лишаємо порядок каталогу
  *  (власник переставив головне фото); змінився набір (додано / прибрано фото) — повний список постачальника.
