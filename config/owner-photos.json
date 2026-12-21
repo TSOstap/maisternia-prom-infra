@@ -434,6 +434,81 @@
         "5731730283"
       ],
       "decision": "21.12.2026, партія 35 № 2231: наше фото № 2 — першим"
+    },
+    "2191336496": {
+      "add": [
+        "https://www.bosch-online.kiev.ua/image/cache/catalog/photo/bosch25880-400x500.jpg"
+      ],
+      "decision": "21.12.2026, партія 36 № 2235: фото власника — після першого"
+    },
+    "2191411815": {
+      "add": [
+        "https://www.bosch-online.kiev.ua/image/cache/catalog/easyphoto/15551/06008a5800-1-jpg-5-400x500.jpg"
+      ],
+      "decision": "21.12.2026, партія 36 № 2236: фото власника — після першого"
+    },
+    "2193804881": {
+      "drop": [
+        "6489787318"
+      ],
+      "first": [
+        "https://api.felso.ua/media/2024/11/1200_px_673c7cdf55922_fs-as16_main.png"
+      ],
+      "add": [
+        "https://api.felso.ua/media/2024/11/1200_px_673c7cdf55922_fs-as16_main.png",
+        "https://api.felso.ua/media/2024/11/1200_px_673c7dc99129c_DSC_3534.jpg",
+        "https://api.felso.ua/media/2024/11/1200_px_673c7dd39eceb_DSC_3536.jpg",
+        "https://api.felso.ua/media/2024/11/1200_px_673c7dda9e603_DSC_3538.jpg",
+        "https://api.felso.ua/media/2024/11/1200_px_673c7de099584_DSC_3542.jpg",
+        "https://api.felso.ua/media/2024/11/1200_px_673c7de8987e5_DSC_3552.jpg"
+      ],
+      "decision": "21.12.2026, партія 36 № 2239: наше фото № 2 прибрати; фото власника першим, решта після"
+    },
+    "2193825277": {
+      "drop": [
+        "6489787322",
+        "6489787323",
+        "6489787325",
+        "6489787327",
+        "6489787328",
+        "6489787329",
+        "6489787331",
+        "6489787332",
+        "6489787320"
+      ],
+      "first": [
+        "https://api.felso.ua/media/2024/10/1200_px_670f711acca55_1_0.png"
+      ],
+      "add": [
+        "https://api.felso.ua/media/2024/10/1200_px_670f711acca55_1_0.png",
+        "https://api.felso.ua/media/2024/10/1200_px_670f713625223_DSC_3574.jpg",
+        "https://api.felso.ua/media/2024/10/1200_px_670f714168168_DSC_3577.jpg",
+        "https://api.felso.ua/media/2024/10/1200_px_670f714e58216_DSC_3579.jpg",
+        "https://api.felso.ua/media/2024/10/1200_px_670f715739949_DSC_3590.jpg",
+        "https://api.felso.ua/media/2024/10/1200_px_670f715feabed_DSC_3597.jpg",
+        "https://api.felso.ua/media/2024/10/1200_px_670f7168853c8_DSC_3602.jpg",
+        "https://api.felso.ua/media/2024/10/1200_px_670f716f5d0a8_DSC_3604.jpg",
+        "https://api.felso.ua/media/2024/10/1200_px_670f71762ec9e_DSC_3624.jpg"
+      ],
+      "decision": "21.12.2026, партія 36 № 2240: лише 9 фото власника"
+    },
+    "2196336302": {
+      "first": [
+        "6489730154"
+      ],
+      "decision": "21.12.2026, партія 36 № 2248: наше фото № 2 — першим"
+    },
+    "2201686147": {
+      "first": [
+        "6489710522"
+      ],
+      "decision": "21.12.2026, партія 36 № 2269: наше фото № 2 — першим"
+    },
+    "2201747790": {
+      "first": [
+        "6489709430"
+      ],
+      "decision": "21.12.2026, партія 36 № 2270: наше фото № 2 — першим"
     }
   }
 }
