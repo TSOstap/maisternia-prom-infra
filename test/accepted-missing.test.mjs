@@ -100,7 +100,8 @@ test("без позначки (клітинку очищено) — рахуют
   const r = await sync();
   assert.equal(r.state, "ABORTED", JSON.stringify(r).slice(0, 400));
   assert.match(r.reason, new RegExp(`зникло ${LIMIT} товарів`));
-  for (const sid of A) w.sheets.humanSet(SHEET.main, rowNo(sid), PRESENCE_COLUMN, PRESENCE.GONE);
+  // Обидві позначки попереднього запуску — «видалений» і «відсутній у знімку» — означають уже відоме зникнення.
+  A.forEach((sid, i) => w.sheets.humanSet(SHEET.main, rowNo(sid), PRESENCE_COLUMN, i ? PRESENCE.GONE : PRESENCE.ABSENT_IN_SNAPSHOT));
   const ok = await sync();
   assert.equal(ok.state, "SYNCED", JSON.stringify(ok).slice(0, 400));
   assert.deepEqual([ok.stats.main.missingInFeed, ok.stats.main.missingKnown], [LIMIT, LIMIT - 1]);

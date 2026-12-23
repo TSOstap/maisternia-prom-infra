@@ -1020,8 +1020,10 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   out.stats.outOfFeedScope = feedScope !== "full" ? mainPlan.filter((p) => p.match === OUT_OF_SCOPE).length : 0;
   const missing = mainPlan.filter((p) => p.match === MATCH.MISSING).length;
   // Рішення власника 23.12.2026: поріг «масового зникнення» рахує лише НОВІ зникнення. Товар, який попередній запуск уже позначив
-  // «ВИДАЛЕНИЙ_У_ПОСТАЧАЛЬНИКА» і якого немає в продажу, — прийняте зникнення: інакше такі товари накопичуються й блокують оновлення назавжди.
-  const missingKnown = mainPlan.filter((p, i) => p.match === MATCH.MISSING && p.before[4] !== "+" && mtText(mainRows[i][PRESENCE_COLUMN]).trim() === PRESENCE.GONE).length;
+  // «ВИДАЛЕНИЙ_У_ПОСТАЧАЛЬНИКА» або «ВІДСУТНІЙ_У_ЗНІМКУ» і якого немає в продажу, — прийняте зникнення: інакше такі товари накопичуються
+  // й блокують оновлення назавжди.
+  const knownAbsent = new Set([PRESENCE.GONE, PRESENCE.ABSENT_IN_SNAPSHOT]);
+  const missingKnown = mainPlan.filter((p, i) => p.match === MATCH.MISSING && p.before[4] !== "+" && knownAbsent.has(mtText(mainRows[i][PRESENCE_COLUMN]).trim())).length;
   const missingNew = missing - missingKnown;
   const an = config.policy?.anomaly || { maxNewlyMissing: 50, maxNewlyMissingRatio: 0.02 };
   const limit = Math.max(an.maxNewlyMissing, Math.ceil(mainRows.length * an.maxNewlyMissingRatio));
