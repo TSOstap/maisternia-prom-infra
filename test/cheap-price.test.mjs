@@ -1,6 +1,7 @@
 // Рішення власника 23.12.2026: «для дешевих товарів менше 500 грн не застосовуй правило -5-6 грн від ррц, наоборот трішки підніми», «не нижче
-// ррц і щоб був хоч заробіток норм». Робочий шлях (productionConfig): РРЦ < 500 і без ціни власника → найменша ціна з кроком 4 грн, не нижча за
-// РРЦ, із заробітком не менше норми (комісія Prom, дроп × 0,97, «Дешева доставка»). Від 500 грн — правило РРЦ − 5 без змін.
+// ррц і щоб був хоч заробіток норм»; того ж вечора — і для 500–1000 грн («подумай як краще… нижче ррц не бери»). Робочий шлях
+// (productionConfig): РРЦ < 1000 і без ціни власника → найменша ціна з кроком 4 грн, не нижча за РРЦ, із заробітком не менше норми
+// (комісія Prom, дроп × 0,97, «Дешева доставка»). Від 1000 грн — правило РРЦ − 5 без змін.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateSynthetic } from "../src/synth/generator.mjs";
@@ -36,8 +37,8 @@ test("замовлення 449363826 (Yato YT-04691): РРЦ 192,5, дроп 170
   assert.ok(profit(196, 170, 7.51) >= 15);
 });
 
-test("до 500 грн: не нижче РРЦ, заробіток не менше норми, крок 4 грн — і це найменша така ціна", () => {
-  for (const [rrp, drop] of [[20, 16], [24, 21.6], [99, 89], [107, 94.47], [159, 143.1], [185, 150], [199, 175.12], [200, 176], [235, 210], [299, 275], [349, 317.59], [450, 396], [499, 449.1], [499.99, 450]])
+test("до 1000 грн: не нижче РРЦ, заробіток не менше норми, крок 4 грн — і це найменша така ціна", () => {
+  for (const [rrp, drop] of [[20, 16], [24, 21.6], [99, 89], [107, 94.47], [159, 143.1], [185, 150], [199, 175.12], [200, 176], [235, 210], [299, 275], [349, 317.59], [450, 396], [499, 449.1], [499.99, 450], [500, 450], [599, 527.1], [660, 594], [689, 620.1], [699, 612], [700, 630], [749, 674.1], [890, 801], [999, 899.1], [999.99, 850]])
     for (const rate of [0, 4.47, 7.5, 12.5]) {
       const p = cheapFinal(rrp, drop, rate, PROD), why = `РРЦ ${rrp}, дроп ${drop}, ${rate} % → ${p}`;
       assert.equal(p % 4, 0, why);
@@ -53,14 +54,15 @@ test("дроп помилковий (удвічі вищий за РРЦ) — ц
   assert.equal(cheapFinal(235, 0, 7.5, PROD), cheapFinal(235, 235 * 0.9, 7.5, PROD));
 });
 
-test("межа: 499,99 — правило «до 500», 500 і вище — РРЦ − 5 без змін", () => {
+test("межа: 999,99 — ще правило, 1000 і вище — РРЦ − 5 без змін", () => {
   const row = { "Категорія Prom ID": ORDER_CAT };
-  const a = rowPrices(row, 499.99, true, PROD, null, 450);
+  assert.equal(C.below, 1000);
+  const a = rowPrices(row, 999.99, true, PROD, null, 900);
   assert.equal(a.rule.cheap, true);
-  assert.ok(a.final >= 500);
+  assert.ok(a.final >= 1000);
   assert.equal(a.base, a.final * 1.25);
   assert.equal(a.discount, "20%");
-  for (const rrp of [500, 512, 1999, 25717]) {
+  for (const rrp of [1000, 1012, 1999, 25717]) {
     const { rule, ...b } = rowPrices(row, rrp, true, PROD, null, rrp * 0.9);
     assert.equal(rule.cheap, undefined);
     assert.deepEqual(b, mtPrices(rrp, true, { ...PROD, cheap: undefined }));
@@ -89,7 +91,7 @@ test("комісія: ставка категорії; «за перехід» �
 });
 
 test("дорожчий тариф ProSale: норма заробітку лишається і з більшою комісією (без націнки зверху)", () => {
-  for (const [rrp, drop] of [[192.5, 170], [194.75, 171.38], [319, 287.1], [480, 432]]) for (const k of [2, 2.5, 3]) {
+  for (const [rrp, drop] of [[192.5, 170], [194.75, 171.38], [319, 287.1], [480, 432], [660, 594], [890, 801]]) for (const k of [2, 2.5, 3]) {
     const { final } = rowPrices({ "Категорія Prom ID": ORDER_CAT }, rrp, true, PROD, { k, rate: ORDER.order }, drop);
     assert.equal(final, cheapFinal(rrp, drop, ORDER.order, PROD, k));
     assert.ok(final - prosaleCommission(final, ORDER.order, k) - 0.97 * drop - floorOf(C.delivery, final) >= floorOf(C.profit, final) - 1e-9, `${rrp} × ${k} → ${final}`);
@@ -144,7 +146,7 @@ test("категорію або ставку змінено, «Ціни» ще �
 });
 
 test("ціну власника щойно вписали, «Ціни» ще не перерахували — дешевий товар із фіду не зникає (№ 63 для робочого конфігу)", async () => {
-  for (const price of [99, 235, 335, 480]) {
+  for (const price of [99, 235, 335, 480, 640, 890]) {
     const w = await world(price);
     const [p] = planRows([w.r], w.offers, STAMP, PROD);
     const std = apply(w.r, p);
@@ -157,7 +159,7 @@ test("ціну власника щойно вписали, «Ціни» ще н�
 });
 
 test("«Оновити товари» порахували ціну від нового дропу, а «Дроп-ціна» в таблиці ще стара — товар із фіду не зникає", async () => {
-  for (const [price, drop, oldDrop] of [[210, 189, 211.5], [235, 211.5, 190], [335, 301.5, 270], [335, 270, 330], [99, 80, 97]]) {
+  for (const [price, drop, oldDrop] of [[210, 189, 211.5], [235, 211.5, 190], [335, 301.5, 270], [335, 270, 330], [99, 80, 97], [690, 621, 600], [890, 801, 840]]) {
     const w = await world(price);
     const id = w.r["ID постачальника"], offers = new Map(w.offers).set(id, { ...w.offers.get(id), drop });
     const [p] = planRows([w.r], offers, STAMP, PROD);
@@ -167,11 +169,12 @@ test("«Оновити товари» порахували ціну від но�
   }
 });
 
-test("новинка до 500 грн у «Нових товарах» — одразу за правилом (категорії ще немає — комісія 10 %), від 500 — як було", () => {
+test("новинка до 1000 грн у «Нових товарах» — одразу за правилом (категорії ще немає — комісія 10 %), від 1000 — як було", () => {
   const offer = (price, drop) => ({ id: "900000001", sku: "X-1", nameUa: "Товар", nameRu: "Товар", price, drop, available: true, currency: "UAH", quantity: "", vendor: "X", url: "" });
   const at = (price, drop) => candidateRow(offer(price, drop), null, STAMP, PROD);
   assert.equal(at(192.5, 170)["Ціна кінцева"], cheapFinal(192.5, 170, C.unknownRate, PROD));
   assert.equal(at(192.5, undefined)["Ціна кінцева"], cheapFinal(192.5, null, C.unknownRate, PROD));
+  assert.equal(at(890, 801)["Ціна кінцева"], cheapFinal(890, 801, C.unknownRate, PROD));
   assert.equal(at(1999, 1800)["Ціна кінцева"], mtPrices(1999, true, PROD).final);
   assert.equal(at(0, 0)["Ціна кінцева"], "", "некоректна ціна — як раніше");
 });

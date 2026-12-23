@@ -478,6 +478,18 @@ export function refreshQueueRow(row, offer, full, { stamp, catalog = null, clean
   return { row: r, entries, notes, recheck, recheckNote, sha, changed: Boolean(prevSha && sha !== prevSha), verified: Boolean(verifiedCmd || supplierCmd), seoOwn };
 }
 
+/** Частка спільних слів і чисел двох назв (0…1): 1 — той самий набір, обидві порожні — теж 1. */
+export function nameOverlap(a, b) {
+  const words = (s) => new Set(mtText(s).toLowerCase().match(/\p{L}+|\p{N}+/gu) || []);
+  const x = words(a), y = words(b);
+  if (!x.size && !y.size) return 1;
+  let same = 0;
+  for (const w of x) if (y.has(w)) same++;
+  return (2 * same) / (x.size + y.size);
+}
+/** Від цієї частки (за незмінного артикула) зміна назви — уточнення того самого товару, а не інший товар під тим самим ID. */
+export const REWORDED_OVERLAP = 0.6;
+
 /**
  * Основний каталог (погоджено 23.10.2026): постачальник під тим самим ID змінив модель / артикул / інші дані — приймаємо
  * автоматично: сирі поля, «Модель», фото (повним списком, у його порядку); ціна й наявність — planRows.
@@ -566,6 +578,8 @@ export function refreshMainRow(row, offer, full, { stamp, skuInUse = () => "", c
     }
   }
   const identity = mtKey(pre.nameUa) !== mtKey(r["Назва постачальника UA"]) || mtKey(pre.nameRu) !== mtKey(r["Назва постачальника RU"]) || pre.sku !== newSku;
+  // Уточнення назви того самого товару: артикул не змінився, і обидві назви майже ті самі (виправлено цифру чи слово).
+  const reworded = identity && pre.sku === newSku && Math.min(nameOverlap(pre.nameUa, r["Назва постачальника UA"]), nameOverlap(pre.nameRu, r["Назва постачальника RU"])) >= REWORDED_OVERLAP;
   if (touched) {
     r[SEAL_COLUMN] = rowSeal(r);
     const post = supplierSnapshot(r, "", mtText(r["Модель"]));
@@ -577,7 +591,7 @@ export function refreshMainRow(row, offer, full, { stamp, skuInUse = () => "", c
   // режимі preserve без застосування (state "apply") — очікуваному (поточному) стану. Будь-яке інше відхилення — BLOCK, як і раніше.
   const fzSeal = preserve && fzState === "apply" ? fz.expected.seal : fz?.saved.seal;
   if (fz && mtText(r[SEAL_COLUMN]) !== fzSeal) return idle({ id, kind: "ПЕЧАТКА", fields: [SEAL_COLUMN], reason: "після оновлення печатка ≠ збереженій — змінено незв'язане поле; потрібна нова ревізія FZ" });
-  return { row: r, entries, changed: touched, identity, photos, params, rawParams, ...(preserve && fzState === "apply" ? { frozenPending: true } : {}) };
+  return { row: r, entries, changed: touched, identity, reworded, photos, params, rawParams, ...(preserve && fzState === "apply" ? { frozenPending: true } : {}) };
 }
 
 /** Характеристики та їхнє походження однакові по суті: та сама множина пар «характеристика + запис походження» (без порядку),
@@ -917,7 +931,7 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   const skuOwners = new Map();
   for (const r of mainRows) for (const k of ["Артикул постачальника", "Код товару Prom"]) { const v = mtText(r[k]).trim(); if (v && !skuOwners.has(v)) skuOwners.set(v, mtText(r["Offer ID"])); }
   const skuInUse = (sku, self) => { const o = skuOwners.get(sku); return o && o !== self ? o : ""; };
-  const mainRaw = { entries: [], changed: new Set(), identity: 0, photos: 0, params: 0, paramsHeld: 0 };
+  const mainRaw = { entries: [], changed: new Set(), identity: 0, reworded: 0, photos: 0, params: 0, paramsHeld: 0 };
   // ENG-28b: звичайне оновлення (productionConfig) — характеристики основного каталогу зберігаються (A / B), перебудова — окремий етап C.
   const charMode = config.characteristics?.main === "preserve" ? "preserve" : "rebuild";
   const refreshAll = (cat) => mainRows.map((r, i) => {
@@ -993,16 +1007,21 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
     mainRows[i] = m.row;
     mainRaw.changed.add(i);
     if (m.identity) mainRaw.identity++;
+    if (m.reworded) mainRaw.reworded++;
     if (m.photos) mainRaw.photos++;
     if (m.params) mainRaw.params++;
   });
   {
     const an0 = config.policy?.anomaly || { maxNewlyMissing: 50, maxNewlyMissingRatio: 0.02 };
     const lim = Math.max(an0.maxNewlyMissing, Math.ceil(mainRows.length * an0.maxNewlyMissingRatio));
-    const photoLim = Math.max(200, Math.ceil(mainRows.length * 0.1));
-    out.stats.mainRaw = { changed: mainRaw.changed.size, identity: mainRaw.identity, photos: mainRaw.photos, params: mainRaw.params, paramsHeld: mainRaw.paramsHeld, migratedColumns: main.migrated.length, characteristics: charMode, supplierParams: out.supplierParamChanges.length, frozenPending: out.frozenPending.length };
+    const photoLim = Math.max(200, Math.ceil(mainRows.length * 0.1)), rewordLim = an0.maxReworded ?? photoLim;
+    const foreign = mainRaw.identity - mainRaw.reworded;
+    out.stats.mainRaw = { changed: mainRaw.changed.size, identity: mainRaw.identity, reworded: mainRaw.reworded, photos: mainRaw.photos, params: mainRaw.params, paramsHeld: mainRaw.paramsHeld, migratedColumns: main.migrated.length, characteristics: charMode, supplierParams: out.supplierParamChanges.length, frozenPending: out.frozenPending.length };
     // Захист від помилкового фіду: масова зміна назв / артикулів або фото — нічого не пишемо.
-    if (mainRaw.identity > lim) return stop("МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА", `назви / артикул змінились у ${mainRaw.identity} товарів основного каталогу (поріг ${lim}) — схоже на помилку у фіді; нічого не записано`, mainRaw.identity, lim);
+    // 23.12.2026: постачальник виправляє цифри в назвах сотнями (154 за день). Уточнення тієї самої назви (той самий артикул, більшість слів
+    // ті самі) рахується окремо, з порогом як у фото; інший артикул або інша назва під тим самим ID — поріг, як і був.
+    if (foreign > lim) return stop("МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА", `назви / артикул змінились у ${foreign} товарів основного каталогу (поріг ${lim}) — схоже на помилку у фіді; нічого не записано`, foreign, lim);
+    if (mainRaw.reworded > rewordLim) return stop("МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА", `назви уточнено в ${mainRaw.reworded} товарів основного каталогу (поріг ${rewordLim}) — схоже на помилку у фіді; нічого не записано`, mainRaw.reworded, rewordLim);
     if (mainRaw.photos > photoLim) return stop("МАСОВА ЗМІНА ФОТО", `фото змінились у ${mainRaw.photos} товарів основного каталогу (поріг ${photoLim}) — схоже на помилку у фіді; нічого не записано`, mainRaw.photos, photoLim);
   }
 

@@ -8,7 +8,7 @@ import { mtPrices } from "../src/core/pricing.mjs";
 import { rowSeal, SEAL_COLUMN, approvalManifest } from "../src/core/seal.mjs";
 import { objectsFromValues, offerXml } from "../src/core/yml.mjs";
 import { GROUP_HEADERS } from "../src/core/seal.mjs";
-import { SHEET, extractFullOffers, readPassport, samePassport } from "../src/core/sheet-sync.mjs";
+import { SHEET, extractFullOffers, nameOverlap, readPassport, REWORDED_OVERLAP, samePassport } from "../src/core/sheet-sync.mjs";
 import { syncSheet } from "../src/pipeline/sheet-sync-run.mjs";
 import { parseSupplierText } from "../src/core/supplier-feed.mjs";
 import { loadPromCatalog } from "../src/pipeline/prom-schemas.mjs";
@@ -115,6 +115,52 @@ test("захист від помилкового фіду: назви / арти
   assert.equal(r.state, "ABORTED");
   assert.equal(r.block.type, "МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА");
   assert.equal(JSON.stringify(sim.book[SHEET.main]), before);
+});
+
+/** 23.12.2026: постачальник за день виправив цифри в назвах 154 товарів — більше за поріг (2 % каталогу), і «Оновити товари» зупинялось. */
+test("уточнення назв (той самий артикул, майже ті самі слова) рахується окремо; інша назва або надто багато уточнень → нічого не записано", async () => {
+  const start = async (anomaly = {}) => {
+    const sim = new WatchSim();
+    await sim.start();
+    sim.config.policy = { ...(sim.config.policy || {}), anomaly: { ...(sim.config.policy?.anomaly || {}), maxNewlyMissing: 3, maxNewlyMissingRatio: 0.01, ...anomaly } };
+    return sim;
+  };
+  const six = (sim) => mainRows(sim).filter((c) => c["Наявність"] === "+").slice(0, 6); // лише назви, наявність не змінюється
+  const reword = (c) => ({ nameUa: c["Назва постачальника UA"] + " уточнено", nameRu: c["Назва постачальника RU"] + " уточнено" });
+
+  let sim = await start();
+  const cards = six(sim);
+  for (const c of cards) sim.setOffer(supplierOf(c, reword(c)));
+  const ok = await sim.sync();
+  assert.equal(ok.state, "SYNCED", JSON.stringify(ok).slice(0, 400));
+  assert.deepEqual([ok.stats.mainRaw.identity, ok.stats.mainRaw.reworded], [6, 6]);
+  for (const c of cards) {
+    const now = card(sim, mtText(c["Offer ID"]));
+    assert.equal(now["Назва постачальника UA"], c["Назва постачальника UA"] + " уточнено");
+    assert.equal(now["Назва UA"], c["Назва UA"], "наша назва не змінюється");
+  }
+
+  const refused = async (anomaly, change, reason) => {
+    sim = await start(anomaly);
+    for (const c of six(sim)) sim.setOffer(supplierOf(c, change(c)));
+    const before = JSON.stringify(sim.book[SHEET.main]);
+    const r = await sim.sync();
+    assert.equal(r.state, "ABORTED");
+    assert.equal(r.block.type, "МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА");
+    assert.match(r.reason, reason);
+    assert.equal(JSON.stringify(sim.book[SHEET.main]), before);
+  };
+  await refused({}, () => ({ nameUa: "Зовсім інша річ", nameRu: "Совсем другая вещь" }), /назви \/ артикул змінились у 6 товарів/);
+  await refused({}, (c) => ({ ...reword(c), nameRu: "Совсем другая вещь" }), /назви \/ артикул змінились у 6 товарів/);
+  await refused({ maxReworded: 5 }, reword, /назви уточнено в 6 товарів/);
+});
+
+test("nameOverlap: частка спільних слів і чисел", () => {
+  assert.equal(nameOverlap("Фен H 16-500", "Фен H 16-500"), 1);
+  assert.equal(nameOverlap("", ""), 1);
+  assert.equal(nameOverlap("", "Фен"), 0);
+  assert.ok(nameOverlap("Термофен Metabo H 16-500 (601067000)", "Термофен Metabo HG 16-500 (601067000)") >= REWORDED_OVERLAP);
+  assert.ok(nameOverlap("Кущоріз Grosser GHS 312 (без АКБ)", "Дриль Bosch GSB 13 RE") < REWORDED_OVERLAP);
 });
 
 test("«Код товару Prom»: власний код (≠ старому артикулу) не змінюється; новий артикул уже зайнятий іншою карткою — код не змінюється, примітка в «Журналі»", async () => {
