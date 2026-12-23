@@ -16,7 +16,7 @@ import { buildDupIndex, compareEntries, dupNote, findDuplicates, kitDifferences,
 import { INTAKE_RULES, changedParts, rawFromOffer, rawFromQueueRow, sheetFingerprint, verifyReady, watchFingerprint } from "./intake.mjs";
 import { buildCharacteristics, cleanDescription } from "./prom-attributes.mjs";
 import { CATEGORY_CONFIRMED } from "./prom-categories.mjs";
-import { PRESENCE_COLUMNS, holdLimit } from "./supplier-presence.mjs";
+import { PRESENCE, PRESENCE_COLUMN, PRESENCE_COLUMNS, holdLimit } from "./supplier-presence.mjs";
 import { enabled as ownerPriorityEnabled, OP_MAIN_COLUMNS, prepareRow, finishRow, stateCell, markCell, approvalState } from "./owner-priority.mjs";
 import { STATE_COLUMN, WARNING_MARK_COLUMN, PARAMS_FIELD, acceptSupplier, markCustom, parseParams, hv } from "./field-control.mjs";
 import { WARN_SHEET, pendingActions, CLASSIFY_SHEET, CLASSIFY, pendingClassifications } from "../pipeline/supplier-warnings.mjs";
@@ -1019,6 +1019,10 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   queuePlan.forEach((x, i) => { if (queueOff || queueFrozen(i)) queuePlan[i] = { ...x, next: x.before.slice() }; });
   out.stats.outOfFeedScope = feedScope !== "full" ? mainPlan.filter((p) => p.match === OUT_OF_SCOPE).length : 0;
   const missing = mainPlan.filter((p) => p.match === MATCH.MISSING).length;
+  // Рішення власника 23.12.2026: поріг «масового зникнення» рахує лише НОВІ зникнення. Товар, який попередній запуск уже позначив
+  // «ВИДАЛЕНИЙ_У_ПОСТАЧАЛЬНИКА» і якого немає в продажу, — прийняте зникнення: інакше такі товари накопичуються й блокують оновлення назавжди.
+  const missingKnown = mainPlan.filter((p, i) => p.match === MATCH.MISSING && p.before[4] !== "+" && mtText(mainRows[i][PRESENCE_COLUMN]).trim() === PRESENCE.GONE).length;
+  const missingNew = missing - missingKnown;
   const an = config.policy?.anomaly || { maxNewlyMissing: 50, maxNewlyMissingRatio: 0.02 };
   const limit = Math.max(an.maxNewlyMissing, Math.ceil(mainRows.length * an.maxNewlyMissingRatio));
   // ENG-28b (рішення власника 01.11): аномальне ЗНИКНЕННЯ — менший із «50» і «2 %» каталогу, при досягненні; лише товари в доведено
@@ -1030,13 +1034,13 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   out.stats.main = {
     rows: mainRows.length, match: tally(mainPlan.map((p) => p.match)), changedCells: changeEntries(stamp, SHEET.main, mainPlan).filter((e) => e[3] !== "ПОМИЛКА").length,
     supplierPriceChanged: diff("Ціна постачальника"), salePriceChanged: diff("Ціна кінцева"), availabilityChanged: diff("Наявність"),
-    becameAvailable, becameUnavailable, quantityChanged: diff("Кількість постачальника"), missingInFeed: missing,
+    becameAvailable, becameUnavailable, quantityChanged: diff("Кількість постачальника"), missingInFeed: missing, missingKnown,
     // ENG-29: скільки товарів змінено цим запуском (ціни / наявність / кількість або дані постачальника в рядку) — для підсумку власнику.
     // «Оновлено» (час успішного оновлення) змінюється в кожному рядку щоразу — це не зміна товару; не рахується.
     changedProducts: new Set([...mainPlan.map((p, i) => (p.before.some((v, j) => LIVE_COLUMNS[j] !== "Оновлено" && mtText(v) !== mtText(p.next[j])) ? i : -1)).filter((i) => i >= 0), ...mainRaw.changed]).size,
   };
   // Захист від пошкодженого/помилкового фіду: масове зникнення або масова зміна наявності — нічого не пишемо.
-  if (missing > 0 && missing >= missingLimit) return stop("МАСОВЕ ЗНИКНЕННЯ", `зникло ${missing} товарів основного каталогу (поріг ${missingLimit}) — схоже на збій постачальника; нічого не записано`, missing, missingLimit);
+  if (missingNew > 0 && missingNew >= missingLimit) return stop("МАСОВЕ ЗНИКНЕННЯ", `зникло ${missingNew} товарів основного каталогу (поріг ${missingLimit}) — схоже на збій постачальника; нічого не записано`, missingNew, missingLimit);
   if (becameUnavailable > limit) return stop("МАСОВА ЗМІНА НАЯВНОСТІ", `«немає в наявності» стало ${becameUnavailable} товарів (поріг ${limit}) — схоже на помилку у фіді постачальника; нічого не записано`, becameUnavailable, limit);
   if (becameAvailable > limit) return stop("МАСОВА ЗМІНА НАЯВНОСТІ", `«в наявності» стало ${becameAvailable} товарів (поріг ${limit}) — схоже на помилку у фіді постачальника; нічого не записано`, becameAvailable, limit);
 
