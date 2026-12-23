@@ -45,6 +45,13 @@ export function prosaleFor(row, pricing = null, rates = RATES) {
   return { k, rate: c.order };
 }
 
+/** Ставка «Економ» категорії рядка, %: число — «за замовлення»; 0 — «за перехід» (плата не залежить від ціни); null — категорії немає у файлі. */
+export function economRate(row, rates = RATES) {
+  const c = rates?.categories?.[mtText(row?.["Категорія Prom ID"]).trim()];
+  if (!c) return null;
+  return Number.isFinite(c.order) ? c.order : 0;
+}
+
 /** Ціна на тарифі з тим самим залишком після комісії, що й ціна final0 на «Економі»; копійки — вгору. */
 export function prosaleFinal(final0, { k, rate }) {
   const net = final0 - prosaleCommission(final0, rate, 1);

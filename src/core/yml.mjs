@@ -7,7 +7,7 @@
  *   - XML пишеться потоком у sink, тому 30 тис. товарів не впираються в ліміт довжини рядка V8. */
 import crypto from "node:crypto";
 import { mtText } from "./text.mjs";
-import { DEFAULT_PRICING, mtPrices, rowPrices } from "./pricing.mjs";
+import { DEFAULT_PRICING, cheapFinal, finalStep, mtMoney, mtPrices, rowPrices } from "./pricing.mjs";
 import { prosaleFor } from "./prosale.mjs";
 import { formatYmlDate } from "./time.mjs";
 import { FROZEN_COLUMNS, GROUP_HEADERS, YML_HEADERS, canonicalGroups, contentSha, idsSha, rowSeal, SEAL_COLUMN } from "./seal.mjs";
@@ -154,7 +154,11 @@ function expectedPrices(r, price, available, pricing) {
   // № 87 (ціни без копійок): перехідний стан — «Ціни» ще не перерахували рядок, чинні ціни з копійками теж погоджені (не ізолюємо товар).
   // 17.12.2026 (надбавка −5 замість +5, рішення власника): так само — ціни за попередньою надбавкою (+5, DEFAULT_PRICING) погоджені,
   // доки «Ціни» не перерахували рядок (товар не ізолюємо, фід не блокуємо).
-  const bases = pricing.extra !== DEFAULT_PRICING.extra ? [pricing, { ...pricing, extra: DEFAULT_PRICING.extra }] : [pricing];
+  // 23.12.2026 (правило «до 500 грн», pricing.cheap): ціни за попереднім правилом (без cheap) теж погоджені до перерахунку «Цінами».
+  const plain = pricing.cheap ? { ...pricing, cheap: undefined } : pricing;
+  const bases = [pricing];
+  if (plain !== pricing) bases.push(plain);
+  if (pricing.extra !== DEFAULT_PRICING.extra) bases.push({ ...plain, extra: DEFAULT_PRICING.extra });
   for (const pr of bases.flatMap((b) => (b.whole === true ? [b, { ...b, whole: false }] : [b]))) {
     if (pr !== pricing) variants.push(rowPrices(r, price, available, pr, ps, drop));
     if (ps) variants.push(rowPrices(r, price, available, pr, null, drop));
@@ -165,7 +169,19 @@ function expectedPrices(r, price, available, pricing) {
     }
   }
   const same = (e) => Number(r["Ціна"]) === e.base && Number(r["Ціна кінцева"]) === e.final;
-  return variants.find(same) || own;
+  const hit = variants.find(same);
+  if (hit) return hit;
+  // Правило «до 500 грн» залежить від ставки комісії: категорію або файл ставок змінено, а «Ціни» ще не перерахували рядок — погоджена
+  // будь-яка ціна правила за ставки 0…15 % (товар не ізолюємо). Лише на «Економі» (без націнки тарифу).
+  if (own.rule.cheap && !ps) {
+    const final = Number(r["Ціна кінцева"]), step = finalStep(pricing);
+    const lo = cheapFinal(price, drop, 0, pricing), hi = cheapFinal(price, drop, 15, pricing);
+    if (final >= lo && final <= hi && Math.abs(final / step - Math.round(final / step)) < 1e-9) {
+      const e = { ...own, base: mtMoney(final / (1 - pricing.discount / 100)), final };
+      if (same(e)) return e;
+    }
+  }
+  return own;
 }
 
 /** Брендів немає в довіднику Prom (25.11.2026, звіт імпорту «Неизвестный производитель», 19 товарів): Prom їх не приймає, а на сторінці
