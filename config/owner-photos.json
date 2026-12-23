@@ -1,5 +1,5 @@
 {
-  "source": "Рішення власника щодо фото окремих товарів «Основного каталогу»: «Оновити товари» (supplierPhotos) їх не повертає. drop — id фото images.prom.ua, які прибрати зі списку постачальника; first — id фото, які поставити першими (у цьому порядку); add — повні URL фото власника (не від постачальника), стають після перших addAfter фото (за замовчуванням 1 — «після нашого першого», 17.12). Нові фото постачальника додаються як завжди.",
+  "source": "Рішення власника щодо фото окремих товарів «Основного каталогу»: «Оновити товари» (supplierPhotos) їх не повертає. drop — id фото images.prom.ua, які прибрати зі списку постачальника; first — id фото, які поставити першими (у цьому порядку); add — повні URL фото власника (не від постачальника), стають після перших addAfter фото (за замовчуванням 1 — «після нашого першого», 17.12). Нові фото постачальника додаються як завжди. 23.12: сайти, які не віддають файли Prom (s3.intertool.ua, eurotools.ua, profi-tec.ua, mk-ua.com.ua), — фото завантажити в картку Prom, а в add писати посилання на нашу копію images.prom.ua (оригінали — Матеріали/Фото).",
   "products": {
     "1659376294": {
       "add": [
@@ -46,13 +46,13 @@
     },
     "1852421627": {
       "add": [
-        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original.jpg",
-        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+1.jpg",
-        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+2.jpg",
-        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+3.jpg",
-        "https://s3.intertool.ua/b2c/images/products/original/intertool-pt-1504-original+4.jpg"
+        "https://images.prom.ua/8024506483_w1280_h1280_mini-aerograf-intertool-pt-1504.jpg",
+        "https://images.prom.ua/8024506545_w1280_h1280_mini-aerograf-intertool-pt-1504.jpg",
+        "https://images.prom.ua/8024506559_w1280_h1280_mini-aerograf-intertool-pt-1504.jpg",
+        "https://images.prom.ua/8024506662_w1280_h1280_mini-aerograf-intertool-pt-1504.jpg",
+        "https://images.prom.ua/8024506714_w1280_h1280_mini-aerograf-intertool-pt-1504.jpg"
       ],
-      "decision": "17.12.2026, партія 28 № 1640 Intertool PT-1504: власник дописав 5 фото з intertool.ua без порядку → після нашого першого; у фід — ті самі файли без «/resize» (640×640, краща якість); оригінали — Матеріали/Фото/1852421627 — Intertool PT-1504"
+      "decision": "23.12.2026, партія 28 № 1640 Intertool PT-1504: 5 фото власника — після нашого першого; s3.intertool.ua не віддає файли Prom → завантажено в картку, у фід — наші копії; оригінали — Матеріали/Фото/1852421627 — Intertool PT-1504"
     },
     "1885846507": {
       "first": [
@@ -75,9 +75,9 @@
     },
     "1893647430": {
       "add": [
-        "https://eurotools.ua/files/Prod/276538/images~1~114029_1.1080x1080.png.png"
+        "https://images.prom.ua/8024506077_w1280_h1280_benzinovaya-motokosa-al-ko.jpg"
       ],
-      "decision": "17.12.2026, партія 29 № 1775 AL-KO BC 400 BS: власник дописав фото (ручка й ремінь) без порядку → після нашого першого; формат WEBP — чи прийме Prom, перевірити після планового імпорту"
+      "decision": "23.12.2026, партія 29 № 1775 AL-KO BC 400 BS: фото власника (ручка й ремінь) — після нашого першого; eurotools.ua не віддає файл Prom → завантажено в картку, у фід — наша копія"
     },
     "1900585594": {
       "add": [
@@ -249,12 +249,12 @@
     },
     "2013379016": {
       "first": [
-        "https://profi-tec.ua/wp-content/uploads/2025/03/pgs2080blset.webp"
+        "https://images.prom.ua/8024507211_w1280_h1280_akkumulyatornyj-lobzik-profi-tec.jpg"
       ],
       "add": [
-        "https://profi-tec.ua/wp-content/uploads/2025/03/pgs2080blset.webp"
+        "https://images.prom.ua/8024507211_w1280_h1280_akkumulyatornyj-lobzik-profi-tec.jpg"
       ],
-      "decision": "21.12.2026, партія 32 № 1997: фото власника — першим"
+      "decision": "23.12.2026, партія 32 № 1997 PROFI-TEC PGS2080BL: фото власника — першим; profi-tec.ua не віддає файл Prom → завантажено в картку, у фід — наша копія"
     },
     "2014483748": {
       "first": [
@@ -599,14 +599,20 @@
       ],
       "decision": "21.12.2026, партія 38 № 2366: наше фото № 2 — першим"
     },
+    "2253156148": {
+      "first": [
+        "5976390339"
+      ],
+      "decision": "23.12.2026, партія 39 № 2402 Milwaukee M12 FPP2OP2-642: 2-ге фото картки — першим (пропущено 21.12)"
+    },
     "2253201202": {
       "first": [
-        "https://mk-ua.com.ua/image/cache/webp/catalog/almaznij-instrument-folder/8/p-2-0-9-3-2-7-209327-800x800.webp"
+        "https://images.prom.ua/8024507384_w1280_h1280_drel-dlya-suhogo.jpg"
       ],
       "add": [
-        "https://mk-ua.com.ua/image/cache/webp/catalog/almaznij-instrument-folder/8/p-2-0-9-3-2-7-209327-800x800.webp"
+        "https://images.prom.ua/8024507384_w1280_h1280_drel-dlya-suhogo.jpg"
       ],
-      "decision": "21.12.2026, партія 39 № 2404: фото власника — першим"
+      "decision": "23.12.2026, партія 39 № 2404 Milwaukee DD 2-160XE: фото власника — першим; mk-ua.com.ua не віддає файл Prom → завантажено в картку, у фід — наша копія"
     },
     "2259856372": {
       "first": [
@@ -671,6 +677,64 @@
         "6148074479"
       ],
       "decision": "21.12.2026, партія 39 № 2458: наше фото № 3 — першим"
+    },
+    "2320583703": {
+      "first": [
+        "6215461277"
+      ],
+      "decision": "23.12.2026, партія 40 № 2474 EDON UPW-21A: 2-ге фото картки — першим"
+    },
+    "2320766323": {
+      "first": [
+        "https://images.prom.ua/8024507796_w1280_h1280_akkumulyatornyj-perforator-texac.jpg"
+      ],
+      "add": [
+        "https://images.prom.ua/8024507796_w1280_h1280_akkumulyatornyj-perforator-texac.jpg",
+        "https://images.prom.ua/8024507848_w1280_h1280_akkumulyatornyj-perforator-texac.jpg",
+        "https://images.prom.ua/8024507877_w1280_h1280_akkumulyatornyj-perforator-texac.jpg",
+        "https://images.prom.ua/8024507897_w1280_h1280_akkumulyatornyj-perforator-texac.jpg"
+      ],
+      "decision": "23.12.2026, партія 40 № 2478 Tex.AC TAOE-RH22: фото власника — перше першим, решта після нашого першого (2-ге посилання — той самий файл, що й перше); у фід — наші копії з картки Prom"
+    },
+    "2320805020": {
+      "first": [
+        "6217508502"
+      ],
+      "decision": "23.12.2026, партія 40 № 2480 GTM WC230/2600E: 2-ге фото картки — першим"
+    },
+    "2327673889": {
+      "first": [
+        "6237301395"
+      ],
+      "decision": "23.12.2026, партія 40 № 2497 Vitals GE 7.0-20s: 2-ге фото картки — першим"
+    },
+    "2329301171": {
+      "first": [
+        "https://images.prom.ua/8024508411_w1280_h1280_akkumulyatornyj-bezvozdushnyj-kraskopult.jpg"
+      ],
+      "add": [
+        "https://images.prom.ua/8024508411_w1280_h1280_akkumulyatornyj-bezvozdushnyj-kraskopult.jpg",
+        "https://images.prom.ua/8024508425_w1280_h1280_akkumulyatornyj-bezvozdushnyj-kraskopult.jpg",
+        "https://images.prom.ua/8024508484_w1280_h1280_akkumulyatornyj-bezvozdushnyj-kraskopult.jpg",
+        "https://images.prom.ua/8024508496_w1280_h1280_akkumulyatornyj-bezvozdushnyj-kraskopult.jpg",
+        "https://images.prom.ua/8024508509_w1280_h1280_akkumulyatornyj-bezvozdushnyj-kraskopult.jpg"
+      ],
+      "decision": "23.12.2026, партія 40 № 2507 PROFI-TEC PCPS1420: фото власника — перше першим, решта після нашого першого (2-ге посилання — той самий файл, що й перше); у фід — наші копії з картки Prom"
+    },
+    "2329913662": {
+      "first": [
+        "https://images.prom.ua/8024509217_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg"
+      ],
+      "add": [
+        "https://images.prom.ua/8024509217_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg",
+        "https://images.prom.ua/8024509228_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg",
+        "https://images.prom.ua/8024509291_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg",
+        "https://images.prom.ua/8024509376_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg",
+        "https://images.prom.ua/8024509393_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg",
+        "https://images.prom.ua/8024509418_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg",
+        "https://images.prom.ua/8024509457_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg"
+      ],
+      "decision": "23.12.2026, партія 40 № 2515 PROFI-TEC PVC2120BL: 7 фото власника — перше першим, решта після нашого першого; у фід — наші копії з картки Prom"
     }
   }
 }

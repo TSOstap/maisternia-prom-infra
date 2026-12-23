@@ -1,6 +1,7 @@
 // Рішення власника 06.11: власний порядок фото зберігається, поки постачальник не змінив сам набір фото.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { supplierPhotos, applyOwnerPhotos, ownerPhotoRule } from "../src/core/sheet-sync.mjs";
 
 const u = (n) => `https://images.prom.ua/${n}_tool.jpg`;
@@ -98,4 +99,27 @@ test("рішення власника партії 27 — у config/owner-photos
 test("той самий ID фото з іншою назвою файлу — порядок каталогу лишається", () => {
   const ours = JSON.stringify([`https://images.prom.ua/2_a.jpg`, `https://images.prom.ua/1_a.jpg`]);
   assert.equal(supplierPhotos(ours, [`https://images.prom.ua/1_b.jpg`, `https://images.prom.ua/2_b.jpg`]), ours);
+});
+
+// 23.12.2026: чотири сайти відповідають Prom відмовою — фото з них у картку не потрапляли. У правилах — лише посилання на наші копії в Prom.
+test("config/owner-photos.json: немає сайтів, які не віддають файли Prom; first-посилання завжди є в add; разом не більше 10", () => {
+  const { products } = JSON.parse(readFileSync(new URL("../config/owner-photos.json", import.meta.url), "utf8"));
+  const blocked = new Set(["s3.intertool.ua", "eurotools.ua", "profi-tec.ua", "mk-ua.com.ua"]);
+  for (const [id, rule] of Object.entries(products)) {
+    const add = rule.add || [];
+    assert.ok(add.length < 10, id);
+    assert.equal(new Set(add).size, add.length, `${id}: повтор у add`);
+    for (const url of add) assert.ok(!blocked.has(new URL(url).host), `${id}: ${url}`);
+    for (const f of rule.first || []) assert.ok(/^\d+$/.test(f) || add.includes(f), `${id}: first не з add`);
+  }
+});
+
+test("рішення власника 23.12 (партії 28–40): фото з наших копій у Prom", () => {
+  const ids = (list) => list.map((x) => (/images\.prom\.ua\/(\d+)_/.exec(x) || [])[1]);
+  const p = (n) => `https://images.prom.ua/${n}_tool.jpg`;
+  // № 1640: п'ять фото власника — після нашого першого; № 2507: перше фото власника — головне, решта після нашого першого
+  assert.deepEqual(ids(applyOwnerPhotos([p(1), p(2)], ownerPhotoRule("1852421627"))), ["1", "8024506483", "8024506545", "8024506559", "8024506662", "8024506714", "2"]);
+  assert.deepEqual(ids(applyOwnerPhotos([p(1), p(2)], ownerPhotoRule("2329301171"))), ["8024508411", "1", "8024508425", "8024508484", "8024508496", "8024508509", "2"]);
+  // № 2402: друге фото картки — першим
+  assert.deepEqual(ownerPhotoRule("2253156148").first, ["5976390339"]);
 });
