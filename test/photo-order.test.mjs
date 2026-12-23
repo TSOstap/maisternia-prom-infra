@@ -126,4 +126,11 @@ test("рішення власника 23.12 (партії 28–40): фото з 
   assert.deepEqual(ownerPhotoRule("2321798417").first, ["6221483514"]);
   // № 2402: друге фото картки — першим
   assert.deepEqual(ownerPhotoRule("2253156148").first, ["5976390339"]);
+  // № 1802, 1869, 1875: власник дав посилання на сторінку товару — фото з неї стають після першого
+  assert.deepEqual(ids(applyOwnerPhotos([p(1), p(6489703542), p(2)], ownerPhotoRule("1900852132"))), ["6489703542", "8024756484", "8024756502", "8024756503", "1", "2"]);
+  assert.deepEqual(ids(applyOwnerPhotos([p(1), p(6489705559), p(2)], ownerPhotoRule("1944236237"))), ["6489705559", undefined, "8024756701", "1", "2"]);
+  assert.deepEqual(ids(applyOwnerPhotos([p(1), p(2)], ownerPhotoRule("1945131068"))), ["1", "8024756829", "8024756831", "2"]);
+  // № 1803, 2102: наше фото, однакове з фото власника, вдруге не показуємо
+  assert.deepEqual(ids(applyOwnerPhotos([p(6489703544), p(6489703545)], ownerPhotoRule("1900873324"))), ["6489703544", undefined]);
+  assert.equal(applyOwnerPhotos([p(6489781589), p(6489781592)], ownerPhotoRule("2087878532")).length, 3);
 });
