@@ -5,7 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generateSynthetic } from "../src/synth/generator.mjs";
 import { cheapFinal, finalStep, mtPrices, rowPrices, DEFAULT_PRICING, OWNER_PRICE_COLUMN, MANUAL_PRICE_COLUMN, MANUAL_ANCHOR_COLUMN } from "../src/core/pricing.mjs";
-import { economRate, prosaleCommission, prosaleFinal, PROSALE_TARIFF_COLUMN } from "../src/core/prosale.mjs";
+import { economRate, prosaleCommission, PROSALE_TARIFF_COLUMN } from "../src/core/prosale.mjs";
+import { candidateRow } from "../src/core/sheet-sync.mjs";
 import { renderOffer, patchOfferLive, groupsForYml, objectsFromValues, GROUP_HEADERS } from "../src/core/yml.mjs";
 import { planRows, LIVE_COLUMNS } from "../src/core/sync-plan.mjs";
 import { parseSupplierText } from "../src/core/supplier-feed.mjs";
@@ -77,7 +78,7 @@ test("«Ціна власника» і «Ціна вручну» мають пе
   assert.equal(stale.final, cheapFinal(192.5, 170, ORDER.order, PROD));
 });
 
-test("комісія: ставка категорії; «за перехід» — 0; невідома категорія — обережні 10 %; дорожчий тариф — націнка зверху, як завжди", () => {
+test("комісія: ставка категорії; «за перехід» — 0; невідома категорія — обережні 10 %", () => {
   assert.equal(economRate({ "Категорія Prom ID": ORDER_CAT }), ORDER.order);
   assert.equal(economRate({ "Категорія Prom ID": CLICK_CAT }), 0);
   assert.equal(economRate({ "Категорія Prom ID": "999999999" }), null);
@@ -85,9 +86,14 @@ test("комісія: ставка категорії; «за перехід» �
   const at = (cat) => rowPrices({ "Категорія Prom ID": cat }, 319, true, PROD, null, 287.1).final;
   assert.equal(at(CLICK_CAT), cheapFinal(319, 287.1, 0, PROD));
   assert.equal(at("999999999"), cheapFinal(319, 287.1, 10, PROD));
-  const ps = { k: 2, rate: ORDER.order }, econ = cheapFinal(319, 287.1, ORDER.order, PROD);
-  const p = rowPrices({ "Категорія Prom ID": ORDER_CAT }, 319, true, PROD, ps, 287.1), raw = prosaleFinal(econ, ps);
-  assert.ok(raw - p.final >= 0 && raw - p.final < 4, `${raw} → ${p.final}`);
+});
+
+test("дорожчий тариф ProSale: норма заробітку лишається і з більшою комісією (без націнки зверху)", () => {
+  for (const [rrp, drop] of [[192.5, 170], [194.75, 171.38], [319, 287.1], [480, 432]]) for (const k of [2, 2.5, 3]) {
+    const { final } = rowPrices({ "Категорія Prom ID": ORDER_CAT }, rrp, true, PROD, { k, rate: ORDER.order }, drop);
+    assert.equal(final, cheapFinal(rrp, drop, ORDER.order, PROD, k));
+    assert.ok(final - prosaleCommission(final, ORDER.order, k) - 0.97 * drop - floorOf(C.delivery, final) >= floorOf(C.profit, final) - 1e-9, `${rrp} × ${k} → ${final}`);
+  }
 });
 
 async function world(price) {
@@ -135,6 +141,39 @@ test("категорію або ставку змінено, «Ціни» ще �
     assert.ok(!o.issue && o.kind === "published", cat);
     assert.ok(o.xml.includes("<price>" + Number(row["Ціна"]).toFixed(2) + "</price>"), "у фіді — ціна таблиці");
   }
+});
+
+test("ціну власника щойно вписали, «Ціни» ще не перерахували — дешевий товар із фіду не зникає (№ 63 для робочого конфігу)", async () => {
+  for (const price of [99, 235, 335, 480]) {
+    const w = await world(price);
+    const [p] = planRows([w.r], w.offers, STAMP, PROD);
+    const std = apply(w.r, p);
+    for (const cells of [{ [OWNER_PRICE_COLUMN]: String(price + 60) }, { [MANUAL_PRICE_COLUMN]: String(price + 60), [MANUAL_ANCHOR_COLUMN]: "" }]) {
+      const row = { ...std, ...cells }, o = renderOffer(row, opt(row, w.groupMap));
+      assert.ok(!o.issue && o.kind === "published", price + " " + JSON.stringify(cells));
+      assert.ok(o.xml.includes("<price>" + Number(std["Ціна"]).toFixed(2) + "</price>"), "поки що ціна таблиці");
+    }
+  }
+});
+
+test("«Оновити товари» порахували ціну від нового дропу, а «Дроп-ціна» в таблиці ще стара — товар із фіду не зникає", async () => {
+  for (const [price, drop, oldDrop] of [[210, 189, 211.5], [235, 211.5, 190], [335, 301.5, 270], [335, 270, 330], [99, 80, 97]]) {
+    const w = await world(price);
+    const id = w.r["ID постачальника"], offers = new Map(w.offers).set(id, { ...w.offers.get(id), drop });
+    const [p] = planRows([w.r], offers, STAMP, PROD);
+    const row = { ...apply(w.r, p), "Дроп-ціна": oldDrop }, o = renderOffer(row, opt(row, w.groupMap));
+    assert.equal(Number(row["Ціна кінцева"]), cheapFinal(price, drop, ORDER.order, PROD));
+    assert.ok(!o.issue && o.kind === "published", `${price}: дроп ${oldDrop} → ${drop}`);
+  }
+});
+
+test("новинка до 500 грн у «Нових товарах» — одразу за правилом (категорії ще немає — комісія 10 %), від 500 — як було", () => {
+  const offer = (price, drop) => ({ id: "900000001", sku: "X-1", nameUa: "Товар", nameRu: "Товар", price, drop, available: true, currency: "UAH", quantity: "", vendor: "X", url: "" });
+  const at = (price, drop) => candidateRow(offer(price, drop), null, STAMP, PROD);
+  assert.equal(at(192.5, 170)["Ціна кінцева"], cheapFinal(192.5, 170, C.unknownRate, PROD));
+  assert.equal(at(192.5, undefined)["Ціна кінцева"], cheapFinal(192.5, null, C.unknownRate, PROD));
+  assert.equal(at(1999, 1800)["Ціна кінцева"], mtPrices(1999, true, PROD).final);
+  assert.equal(at(0, 0)["Ціна кінцева"], "", "некоректна ціна — як раніше");
 });
 
 test("тариф ProSale рядка дорожчий — теж проходить «Ціни» → фід", async () => {

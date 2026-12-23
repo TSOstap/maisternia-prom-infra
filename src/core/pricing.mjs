@@ -98,14 +98,14 @@ export const finalStep = (pricing) => mtMoney(wholeStep(pricing.discount) * (1 -
 /** Рішення власника 23.12.2026: «для дешевих товарів менше 500 грн не застосовуй правило -5-6 грн від ррц, наоборот трішки підніми», «не нижче
  *  ррц і щоб був хоч заробіток норм» (замовлення 449363826: товар за 184 грн лишив близько 5 грн). Діє лише там, де задано pricing.cheap (робочий
  *  шлях — src/pipeline/production.mjs), РРЦ постачальника < cheap.below і немає чинної «Ціни власника» / «Ціни вручну».
- *  Ціна для покупця на «Економі» — найменша з кроком 4 грн, яка не нижча за РРЦ і лишає заробіток не менше норми:
- *  ціна − комісія Prom (rate, %) − дроп × purchase − внесок у «Дешеву доставку». Дропу немає — оцінка dropShare × РРЦ.
- *  Не вище maxRaise × РРЦ — захист від помилкового дропу. */
-export function cheapFinal(rrp, drop, rate, pricing) {
+ *  Ціна для покупця — найменша з кроком 4 грн, яка не нижча за РРЦ і лишає заробіток не менше норми:
+ *  ціна − комісія Prom (rate, % на «Економі», × множник тарифу k) − дроп × purchase − внесок у «Дешеву доставку».
+ *  Дропу немає — оцінка dropShare × РРЦ. Не вище maxRaise × РРЦ — захист від помилкового дропу. */
+export function cheapFinal(rrp, drop, rate, pricing, k = 1) {
   const c = pricing.cheap, step = finalStep(pricing);
   const from = (table, p) => table.find(([min]) => p >= min)?.[1] ?? 0; // таблиці — від більшої ціни до меншої
   const buy = c.purchase * (Number.isFinite(drop) && drop > 0 ? drop : rrp * c.dropShare);
-  const enough = (p) => p - prosaleCommission(p, rate) - buy - from(c.delivery, p) >= from(c.profit, p) - 1e-9;
+  const enough = (p) => p - prosaleCommission(p, rate, k) - buy - from(c.delivery, p) >= from(c.profit, p) - 1e-9;
   let p = Math.ceil(rrp / step - 1e-9) * step;
   while (!enough(p) && p + step <= rrp * c.maxRaise) p += step;
   return mtMoney(p);
@@ -123,8 +123,9 @@ export function rowPrices(row, rrp, available, pricing = DEFAULT_PRICING, prosal
   if (!Number.isFinite(rrp) || rrp <= 0 || typeof available !== "boolean") throw new Error("Невалідні ціна або наявність");
   const rule = effectiveCost(row, rrp, drop);
   if (rule.kind === "standard" && pricing.cheap && rrp < pricing.cheap.below) {
-    const final0 = cheapFinal(rrp, drop, economRate(row) ?? pricing.cheap.unknownRate, pricing);
-    return { ...fromFinal0(final0, available, { ...pricing, extra: 0 }, prosale), rule: { ...rule, cheap: true } };
+    // дорожчий тариф ProSale враховано в самій нормі: націнка зверху могла б перейти поріг доставки або вищої норми
+    const final0 = cheapFinal(rrp, drop, economRate(row) ?? pricing.cheap.unknownRate, pricing, prosale?.k ?? 1);
+    return { ...fromFinal0(final0, available, { ...pricing, extra: 0 }, null), rule: { ...rule, cheap: true } };
   }
   return { ...fromFinal0(mtMoney(rule.cost + pricing.extra), available, pricing, prosale), rule };
 }

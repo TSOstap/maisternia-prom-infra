@@ -10,7 +10,7 @@
 import { mtDecode, mtKey, mtText, sha256 } from "./text.mjs";
 import { LIVE_COLUMNS, MATCH, changeEntries, planRows, readSheet } from "./sync-plan.mjs";
 import { YML_HEADERS, SEAL_COLUMN, approvalManifest, rowSeal } from "./seal.mjs";
-import { mtPrices } from "./pricing.mjs";
+import { rowPrices } from "./pricing.mjs";
 import { cardKeys, resolveUnknownOffers } from "./identity.mjs";
 import { buildDupIndex, compareEntries, dupNote, findDuplicates, kitDifferences, rowEntry } from "./dup-check.mjs";
 import { INTAKE_RULES, changedParts, rawFromOffer, rawFromQueueRow, sheetFingerprint, verifyReady, watchFingerprint } from "./intake.mjs";
@@ -208,7 +208,8 @@ export function candidateRow(offer, full, stamp, pricing, catalog = null) {
   let p = { base: "", final: "", discount: "", availability: "-" }, status = MATCH.OK;
   if (offer.currency && offer.currency !== "UAH") status = MATCH.UNKNOWN_CURRENCY;
   else if (typeof offer.available !== "boolean") status = MATCH.UNKNOWN_AVAILABILITY;
-  else { try { p = mtPrices(offer.price, offer.available, pricing); } catch { status = MATCH.INVALID_PRICE; } }
+  // 23.12.2026: новинка з РРЦ до 500 грн — одразу за правилом pricing.cheap (категорії ще немає — обережна комісія; далі рахують «Ціни»)
+  else { try { p = rowPrices({}, offer.price, offer.available, pricing, null, Number.isFinite(offer.drop) ? offer.drop : null); } catch { status = MATCH.INVALID_PRICE; } }
   if (status !== MATCH.OK) notes.push("у постачальника некоректні дані: " + status);
   const row = Object.fromEntries(QUEUE_HEADERS.map((k) => [k, ""]));
   Object.assign(row, {

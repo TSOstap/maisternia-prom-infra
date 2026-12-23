@@ -7,7 +7,7 @@
  *   - XML пишеться потоком у sink, тому 30 тис. товарів не впираються в ліміт довжини рядка V8. */
 import crypto from "node:crypto";
 import { mtText } from "./text.mjs";
-import { DEFAULT_PRICING, cheapFinal, finalStep, mtMoney, mtPrices, rowPrices } from "./pricing.mjs";
+import { DEFAULT_PRICING, MANUAL_ANCHOR_COLUMN, MANUAL_PRICE_COLUMN, OWNER_PRICE_COLUMN, cheapFinal, finalStep, mtMoney, rowPrices } from "./pricing.mjs";
 import { prosaleFor } from "./prosale.mjs";
 import { formatYmlDate } from "./time.mjs";
 import { FROZEN_COLUMNS, GROUP_HEADERS, YML_HEADERS, canonicalGroups, contentSha, idsSha, rowSeal, SEAL_COLUMN } from "./seal.mjs";
@@ -143,6 +143,8 @@ function statusAllowed(r, missingPolicy, conflictPolicy) {
 
 /** opts.held (S7): знятий / виключений товар — available="false" незалежно від стану синхронізації, власного залишку й
  *  значень «Наявність» / «Знижка» / «Ціна кінцева» рядка; потрібна лише перевірена «Ціна постачальника». */
+/** Рядок без цін власника — «стандартна» ціна товару. */
+const NO_OWNER_PRICES = Object.freeze({ [OWNER_PRICE_COLUMN]: "", [MANUAL_PRICE_COLUMN]: "", [MANUAL_ANCHOR_COLUMN]: "" });
 /** Ціни рядка за формулою: з націнкою ProSale тарифу рядка, а в перехідний період (тариф змінено, «Ціни» ще не перерахували)
  *  — і без неї; повертає той варіант, якому відповідають колонки рядка (інакше — варіант із націнкою, і перевірка дасть помилку). */
 function expectedPrices(r, price, available, pricing) {
@@ -150,7 +152,7 @@ function expectedPrices(r, price, available, pricing) {
   // Рішення власника 16.11 (№ 63): правило рядка («Ціна власника» / «Ціна вручну» — як нова РРЦ) — основний варіант.
   const dr = Number(String(r["Дроп-ціна"] ?? "").replace(",", ".")), drop = dr > 0 ? dr : null; // «Дроп-ціна» — захист «нижче дропу», як у «Цінах»
   const own = rowPrices(r, price, available, pricing, ps, drop);
-  const variants = [own];
+  const variants = [own], bare = { ...r, ...NO_OWNER_PRICES };
   // № 87 (ціни без копійок): перехідний стан — «Ціни» ще не перерахували рядок, чинні ціни з копійками теж погоджені (не ізолюємо товар).
   // 17.12.2026 (надбавка −5 замість +5, рішення власника): так само — ціни за попередньою надбавкою (+5, DEFAULT_PRICING) погоджені,
   // доки «Ціни» не перерахували рядок (товар не ізолюємо, фід не блокуємо).
@@ -163,21 +165,24 @@ function expectedPrices(r, price, available, pricing) {
     if (pr !== pricing) variants.push(rowPrices(r, price, available, pr, ps, drop));
     if (ps) variants.push(rowPrices(r, price, available, pr, null, drop));
     // Перехідний стан: правило вже записано, а «Ціни» ще не перерахували рядок — чинні стандартні ціни теж погоджені (не ізолюємо товар).
+    // 23.12.2026: «стандартна ціна» дешевого товару — за правилом pricing.cheap, тому беремо рядок без цін власника, а не mtPrices.
     if (own.rule.kind !== "standard") {
-      variants.push(mtPrices(price, available, pr, ps));
-      if (ps) variants.push(mtPrices(price, available, pr));
+      variants.push(rowPrices(bare, price, available, pr, ps, drop));
+      if (ps) variants.push(rowPrices(bare, price, available, pr, null, drop));
     }
   }
   const same = (e) => Number(r["Ціна"]) === e.base && Number(r["Ціна кінцева"]) === e.final;
   const hit = variants.find(same);
   if (hit) return hit;
-  // Правило «до 500 грн» залежить від ставки комісії: категорію або файл ставок змінено, а «Ціни» ще не перерахували рядок — погоджена
-  // будь-яка ціна правила за ставки 0…15 % (товар не ізолюємо). Лише на «Економі» (без націнки тарифу).
-  if (own.rule.cheap && !ps) {
+  // Правило «до 500 грн» залежить ще й від ставки комісії та дропу: змінено категорію, тариф чи файл ставок або «Оновити товари» порахували
+  // ціну від нового дропу («Дроп-ціна» пишуть лише «Ціни») — доки «Ціни» не перерахували рядок, погоджена будь-яка ціна правила: крок 4 грн,
+  // від РРЦ до ціни за найгірших умов (дроп = РРЦ, ставка 15 %). Інакше товар зник би з продажу. Довільна ціна й далі не проходить.
+  const std = own.rule.kind === "standard" ? own : rowPrices(bare, price, available, pricing, ps, drop);
+  if (std.rule.cheap) {
     const final = Number(r["Ціна кінцева"]), step = finalStep(pricing);
-    const lo = cheapFinal(price, drop, 0, pricing), hi = cheapFinal(price, drop, 15, pricing);
+    const lo = Math.ceil(price / step - 1e-9) * step, hi = cheapFinal(price, price, 15, pricing, ps?.k ?? 1);
     if (final >= lo && final <= hi && Math.abs(final / step - Math.round(final / step)) < 1e-9) {
-      const e = { ...own, base: mtMoney(final / (1 - pricing.discount / 100)), final };
+      const e = { ...std, base: mtMoney(final / (1 - pricing.discount / 100)), final };
       if (same(e)) return e;
     }
   }
