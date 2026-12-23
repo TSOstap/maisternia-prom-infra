@@ -97,6 +97,15 @@ test("№ 63: нижче дропу — не діє (захист від пом�
   assert.equal(effectiveCost({ [OWNER_PRICE_COLUMN]: "200" }, 2000, null).kind, "owner");
 });
 
+test("23.12: Bosch Truvo 0603681201 — «Ціна власника» нижче дропу діє (1705 → 1700); інші товари й «Ціна вручну» — захист лишається", () => {
+  const pr = { ...DEFAULT_PRICING, extra: -5, whole: true };
+  const p = rowPrices({ "Offer ID": "2979454877", [OWNER_PRICE_COLUMN]: "1705" }, 1999, true, pr, null, 1759);
+  assert.deepEqual([p.rule.kind, p.base, p.final, p.discount], ["owner", 2125, 1700, "20%"]);
+  assert.equal(effectiveCost({ "Offer ID": "1911025543", [OWNER_PRICE_COLUMN]: "1600" }, 1999, 1700).kind, "standard");
+  assert.equal(effectiveCost({ "Offer ID": "2979454877", ...manual("1600", "") }, 1999, 1759).kind, "standard");
+  assert.equal(effectiveCost({ "Offer ID": "2979454877" }, 1999, 1759).kind, "standard", "клітинку очищено — звичайна ціна");
+});
+
 test("№ 63: база й знижка від ціни власника — як завжди (base = кінцева × 1,25; у фіді <price> = base і 20 %)", () => {
   const p = rowPrices(manual("18466", "15777.05"), 15777.05, true, DEFAULT_PRICING);
   assert.equal(p.final, 18471);

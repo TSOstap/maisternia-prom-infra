@@ -18,6 +18,9 @@ export function mtMoney(v) {
  *     — «Ціни» записують поточну РРЦ). РРЦ змінилась — «Ціни» очищують обидві клітинки, далі стандартна ціна.
  *   Обидві заповнені — діє «Ціна власника». Ціна нижча за дроп (закупівлю) — не діє (захист від помилки в клітинці). Невалідне — не діє. */
 export const OWNER_PRICE_COLUMN = "Ціна власника";
+/** Рішення власника 23.12.2026: товари, де «Ціна власника» діє й нижче дропу (свідомо, постійно). Лише точні Offer ID; для решти захист
+ *  «нижче дропу» без змін. 2979454877 — Bosch Truvo 0603681201, 1700 для покупця. */
+export const OWNER_PRICE_BELOW_DROP_OK = new Set(["2979454877"]);
 export function ownerCost(row) {
   const t = mtText(row?.[OWNER_PRICE_COLUMN]).replace(/[\s ₴]|грн\.?/gi, "").replace(",", ".");
   if (!t) return null;
@@ -47,7 +50,7 @@ export function effectiveCost(row, rrp, drop = null) {
   const belowDrop = (v) => Number.isFinite(drop) && drop > 0 && v < drop - 1e-9;
   const own = ownerCost(row);
   if (own != null) {
-    if (belowDrop(own)) notes.push(`«Ціна власника» ${own} нижча за дроп ${drop} — не діє`);
+    if (belowDrop(own) && !OWNER_PRICE_BELOW_DROP_OK.has(mtText(row?.["Offer ID"]).trim())) notes.push(`«Ціна власника» ${own} нижча за дроп ${drop} — не діє`);
     else return { cost: own, kind: "owner", notes, anchor: null };
   }
   const manual = cellNumber(row?.[MANUAL_PRICE_COLUMN]);
