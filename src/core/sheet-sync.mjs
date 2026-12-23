@@ -578,8 +578,8 @@ export function refreshMainRow(row, offer, full, { stamp, skuInUse = () => "", c
     }
   }
   const identity = mtKey(pre.nameUa) !== mtKey(r["Назва постачальника UA"]) || mtKey(pre.nameRu) !== mtKey(r["Назва постачальника RU"]) || pre.sku !== newSku;
-  // Уточнення назви того самого товару: артикул не змінився, і обидві назви майже ті самі (виправлено цифру чи слово).
-  const reworded = identity && pre.sku === newSku && Math.min(nameOverlap(pre.nameUa, r["Назва постачальника UA"]), nameOverlap(pre.nameRu, r["Назва постачальника RU"])) >= REWORDED_OVERLAP;
+  // Уточнення назви того самого товару: артикул є й не змінився, і обидві назви майже ті самі (виправлено цифру чи слово).
+  const reworded = identity && newSku !== "" && pre.sku === newSku && Math.min(nameOverlap(pre.nameUa, r["Назва постачальника UA"]), nameOverlap(pre.nameRu, r["Назва постачальника RU"])) >= REWORDED_OVERLAP;
   if (touched) {
     r[SEAL_COLUMN] = rowSeal(r);
     const post = supplierSnapshot(r, "", mtText(r["Модель"]));

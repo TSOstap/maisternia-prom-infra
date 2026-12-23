@@ -113,23 +113,25 @@ const opt = (r, groupMap) => ({ success: new Date(r["Оновлено"]).getTime
 const FORMULA = /не відповідають погодженій формулі/;
 
 test("«Ціни» пишуть ціну правила, фід її приймає; старі ціни (−5 і +5) погоджені до перерахунку; довільна — ні", async () => {
-  const w = await world(235);
-  const [p] = planRows([w.r], w.offers, STAMP, PROD);
-  const row = apply(w.r, p);
-  assert.equal(p.rule.cheap, true);
-  assert.equal(row["Ціна кінцева"], cheapFinal(235, 211.5, ORDER.order, PROD));
-  const ok = renderOffer(row, opt(row, w.groupMap));
-  assert.ok(!ok.issue && ok.kind === "published");
-  assert.ok(ok.xml.includes("<price>" + Number(row["Ціна"]).toFixed(2) + "</price><discount>20%</discount>"));
-  assert.equal(patchOfferLive(ok.xml, row, { pricing: PROD, inStock: true }), ok.xml);
-  for (const extra of [-5, 5]) {
-    const [q] = planRows([w.r], w.offers, STAMP, { ...PROD, cheap: undefined, extra });
-    const old = apply(w.r, q), o = renderOffer(old, opt(old, w.groupMap));
-    assert.ok(!o.issue && o.kind === "published", "надбавка " + extra);
-    assert.ok(o.xml.includes("<price>" + Number(old["Ціна"]).toFixed(2) + "</price>"));
+  for (const [price, wrong] of [[235, [220, 232, 234, 400]], [690, [676, 688, 694, 896]], [890, [872, 888, 894, 1156]]]) {
+    const w = await world(price);
+    const [p] = planRows([w.r], w.offers, STAMP, PROD);
+    const row = apply(w.r, p);
+    assert.equal(p.rule.cheap, true);
+    assert.equal(row["Ціна кінцева"], cheapFinal(price, Math.round(price * 90) / 100, ORDER.order, PROD));
+    const ok = renderOffer(row, opt(row, w.groupMap));
+    assert.ok(!ok.issue && ok.kind === "published");
+    assert.ok(ok.xml.includes("<price>" + Number(row["Ціна"]).toFixed(2) + "</price><discount>20%</discount>"));
+    assert.equal(patchOfferLive(ok.xml, row, { pricing: PROD, inStock: true }), ok.xml);
+    for (const extra of [-5, 5]) {
+      const [q] = planRows([w.r], w.offers, STAMP, { ...PROD, cheap: undefined, extra });
+      const old = apply(w.r, q), o = renderOffer(old, opt(old, w.groupMap));
+      assert.ok(!o.issue && o.kind === "published", "надбавка " + extra);
+      assert.ok(o.xml.includes("<price>" + Number(old["Ціна"]).toFixed(2) + "</price>"));
+    }
+    for (const f of wrong) assert.throws(() => renderOffer({ ...row, "Ціна кінцева": f, "Ціна": f * 1.25 }, opt(row, w.groupMap)), FORMULA, String(f));
+    assert.throws(() => renderOffer({ ...row, "Ціна": Number(row["Ціна"]) + 5 }, opt(row, w.groupMap)), FORMULA, "база не від цієї кінцевої");
   }
-  for (const f of [220, 232, 234, 400]) assert.throws(() => renderOffer({ ...row, "Ціна кінцева": f, "Ціна": f * 1.25 }, opt(row, w.groupMap)), FORMULA, String(f));
-  assert.throws(() => renderOffer({ ...row, "Ціна": Number(row["Ціна"]) + 5 }, opt(row, w.groupMap)), FORMULA, "база не від цієї кінцевої");
 });
 
 test("категорію або ставку змінено, «Ціни» ще не перерахували — товар із фіду не зникає", async () => {
