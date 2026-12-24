@@ -158,3 +158,20 @@ test("24.12: фото власника Redbo UAG-21/125PRO і Edon UNS-21/25BL �
   const saw = [5893548625, 5893548862, 5893548993, 5893549070, 5893549321, 5893549544, 5893549588, 5893550016];
   assert.deepEqual(ids(applyOwnerPhotos(saw.map(u), ownerPhotoRule("2231622642"))), ["5893548625", "5893548862", "5893548993", "5893549070", "5893549321", "8028283634", "5893550016"]);
 });
+
+// Відповіді власника 24.12.2026 («питання-власнику.md», № 1, 2, 3, 8).
+test("рішення власника 24.12: Tex.AC ТА-03-050 — лише його 9 фото, перше 02242e10; прибрані фото не повертаються", () => {
+  const rule = ownerPhotoRule("2306241378"), p = (n) => `https://images.prom.ua/${n}_professionalnaya-benzinovaya-tsepnaya.jpg`;
+  const supplier = [6489656739, 6489656741, 6489656743, 6489656745].map(p);
+  const got = JSON.parse(supplierPhotos(JSON.stringify(supplier), supplier, rule));
+  assert.equal(got.length, 9);
+  assert.equal(new Set(got).size, 9);
+  assert.ok(got.every((x) => x.startsWith("https://tex-ac.com.ua/modules/images/texac_ta-03-050_")));
+  assert.equal(got[0], "https://tex-ac.com.ua/modules/images/texac_ta-03-050_02242e10.jpg");
+  assert.equal(supplierPhotos(JSON.stringify(got), supplier, rule), JSON.stringify(got)); // «Оновити товари» нічого не міняє
+  const drops = { 2534269989: ["6540415792"], 3021087718: ["7314990095"], 1763737869: ["4251488176", "4251486859", "4251486997"] };
+  for (const [id, drop] of Object.entries(drops)) {
+    const ours = JSON.stringify([u(1), u(2)]);
+    assert.equal(supplierPhotos(ours, [u(1), ...drop.map(u), u(2)], ownerPhotoRule(id)), ours, id);
+  }
+});

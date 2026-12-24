@@ -12,6 +12,9 @@
  *  у кабінеті «550 Вт» під полем у кВт стає «550 кВт», тому інша одиниця теж іде в назву. Текст Prom кладе в запис магазину: якщо в того
  *  немає одиниці, покупець бачить текст як є («Довжина шини: 1500 мм (1,5 м)») — не чіпаємо. Списки готових значень («Колірна
  *  температура» = «6500K»), назви, до яких Prom нічого не дописує, і нові назви теж ідуть як були. Таблиця не змінюється.
+ *
+ *  № 176 (рішення власника 24.12.2026 «Так, але звіряйся»): запис магазину без одиниці — текстовий, тому від «4.6 [кг]» покупець бачив лише
+ *  «4.6». Такому числу одиниця дописується в сам текст: «Вага» = «4.6 кг». Перелік назв і категорій (де це не поле Prom) — text у конфігу.
  */
 import PROM_UNITS from "../../config/prom-units.json" with { type: "json" };
 
@@ -57,6 +60,15 @@ const LOST_BY_PROM = /^(?:кут|угол) (?:нахилу|різу|наклон
 const keepTogether = (s) => s.replace(/\([^()]*\)/g, (part) => part.replace(/\s*\|\s*/g, " / "));
 const get = (object, key) => (object && Object.hasOwn(object, key) ? object[key] : undefined);
 
+// Тексти Prom «перекладає» з російської: «3 год» → «3 рік», «г/кВт·год» → «г/кВт·рік», а «м²/ч» → «м²/год» (довідник магазину 24.12).
+// Тому години тут — «ч»: українською покупець побачить «год». Решта — одне написання на одиницю («А. г», «Ah» → «А·год»).
+const TEXT_UNITS = new Map(Object.entries({
+  агод: "А·год", магод: "мА·год", м2: "м²", міс: "міс", шт: "шт.", хв: "хв", "об/хв": "об/хв", "уд/хв": "уд/хв", "м/с2": "м/с²",
+  год: "ч", "л/год": "л/ч", "м3/год": "м³/ч", "км/год": "км/ч", "г/квтгод": "г/кВт·ч", с: "сек",
+}));
+/** «4.6» + «кг» → «4.6 кг»; кут — без пробілу: «10°». */
+const withUnit = (value, unit) => (/^[°º]$/.test(unit) ? `${value}°` : `${value} ${TEXT_UNITS.get(unitKey(unit)) ?? unit}`);
+
 /** Справжня категорія товару в Prom: частину товарів Prom сам переніс в інші категорії, а в таблиці лишилась стара. */
 export const promCategory = (offerId, categoryId, units = PROM_UNITS) => get(units.moved, `${offerId}/${categoryId}`) ?? String(categoryId);
 
@@ -77,6 +89,7 @@ export function promUnitParams(params, categoryId, units = PROM_UNITS) {
     const field = Object.entries(get(units.category, key) ?? {}).find(([, categories]) => here(categories))?.[0];
     const own = get(units.site, key), shown = field ?? own; // одиниця запису магазину; одиниця, яку покупець побачить біля числа
     const name = p.name.trim(), value = p.value.trim(), unit = p.unit.trim();
+    if (NUMBER.test(value) && unit && shown === undefined && here(get(units.text, key) ?? [])) return { ...p, value: withUnit(value, unit), unit: "" };
     if (NUMBER.test(value)) return shown === undefined || !unit || sameUnit(unit, shown) ? p : rename(p, `${name}, ${inName(unit)}`, value);
     if (unit || own === undefined) return p; // promParam лишає одиницю тільки біля числа; до тексту Prom тут нічого не допише
     if (onlyNumbers(value)) { // «20+1», «5–13»: одиницю Prom допише правильно
