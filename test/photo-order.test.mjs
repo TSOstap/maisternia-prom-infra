@@ -134,3 +134,19 @@ test("рішення власника 23.12 (партії 28–40): фото з 
   assert.deepEqual(ids(applyOwnerPhotos([p(6489703544), p(6489703545)], ownerPhotoRule("1900873324"))), ["6489703544", undefined]);
   assert.equal(applyOwnerPhotos([p(6489781589), p(6489781592)], ownerPhotoRule("2087878532")).length, 3);
 });
+
+test("рішення власника 24.12: № 1935 Molder MT60219 — вісім його фото по порядку; № 1876 і GTM 2276 — фото постачальника", () => {
+  const ids = (list) => list.map((x) => (/images\.prom\.ua\/(\d+)_/.exec(x) || [])[1]);
+  const s = (n) => `https://images.prom.ua/${n}_professionalnyj-nabor-instrumentov.jpg`;
+  const supplier = ["6489804998", "6489804996", "6489804999", "6489805002", "6489805007", "6489805010"].map(s);
+  const owner = ["8027665533", "8027665576", "8027665606", "8027665646", "8027665774", "8027665871", "8027665971", "8027666034"];
+  const rule = ownerPhotoRule("1982285576");
+  const photos = applyOwnerPhotos(supplier, rule);
+  assert.deepEqual(ids(photos), [...owner, "6489805010"]);
+  // «Оновити товари» вдруге нічого не міняє; нове фото постачальника стає в кінець
+  assert.equal(supplierPhotos(JSON.stringify(photos), supplier, rule), JSON.stringify(photos));
+  assert.deepEqual(ids(JSON.parse(supplierPhotos(JSON.stringify(photos), [...supplier, s(7)], rule))), [...owner, "6489805010", "7"]);
+  assert.equal(ownerPhotoRule("1946060403") ?? null, null); // Edon EDP-1000T: лише фото постачальника
+  assert.deepEqual(ownerPhotoRule("1900948566"), { ...ownerPhotoRule("1900948566"), first: ["6489755898"] }); // GTM: порядок власника, чужих фото немає
+  assert.equal(ownerPhotoRule("1900948566").add, undefined);
+});

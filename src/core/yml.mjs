@@ -13,6 +13,7 @@ import { formatYmlDate } from "./time.mjs";
 import { FROZEN_COLUMNS, GROUP_HEADERS, YML_HEADERS, canonicalGroups, contentSha, idsSha, rowSeal, SEAL_COLUMN } from "./seal.mjs";
 import { sha256 } from "./text.mjs";
 import { MATCH } from "./sync-plan.mjs";
+import { promCategory, promUnitParams } from "./prom-units.mjs";
 
 const SECRET_RE = /hash_tag\s*(?:=|&(?:amp|#38);)|products_feed\.xml|Bearer\s+[A-Za-z0-9_-]{12,}/i;
 
@@ -269,12 +270,14 @@ export function offerXml(r, success, groupMap, pricing = DEFAULT_PRICING, missin
     body.push(element("quantity_in_stock", qty));
   }
   body.push("<description>" + cdata(r["Опис RU"]) + "</description>", "<description_ua>" + cdata(r["Опис UA"]) + "</description_ua>");
-  for (const param of params) {
+  const written = params.map((param) => {
     if (!param || typeof param.name !== "string" || !param.name.trim() || typeof param.value !== "string" || typeof param.unit !== "string") {
       throw new Error("Невалідна характеристика; ID " + id);
     }
-    const { value, unit } = promParam(param.value, param.unit);
-    body.push('<param name="' + xmlAttr(param.name) + '"' + (unit ? ' unit="' + xmlAttr(unit) + '"' : "") + ">" + xmlEscape(value) + "</param>");
+    return { name: param.name, ...promParam(param.value, param.unit) };
+  });
+  for (const { name, value, unit } of promUnitParams(written, promCategory(id, mtText(r["Категорія Prom ID"])))) {
+    body.push('<param name="' + xmlAttr(name) + '"' + (unit ? ' unit="' + xmlAttr(unit) + '"' : "") + ">" + xmlEscape(value) + "</param>");
   }
   const brand = brandParam(r["Виробник"], params);
   if (brand) body.push('<param name="' + xmlAttr(brand.name) + '">' + xmlEscape(brand.value) + "</param>");

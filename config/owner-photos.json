@@ -192,16 +192,6 @@
       ],
       "decision": "23.12.2026, партія 31 № 1875 Edon JS-100-950RL: два фото зі сторінки Rozetka, посилання на яку дав власник, — після нашого першого; у фід — наші копії з картки Prom"
     },
-    "1946060403": {
-      "first": [
-        "https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcQ9a9zkYLXAun-C0Yhwe6neZPbIdsaLV2WMOcusjr9aN9hxNgjJ"
-      ],
-      "add": [
-        "https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcQ9a9zkYLXAun-C0Yhwe6neZPbIdsaLV2WMOcusjr9aN9hxNgjJ",
-        "https://optoweek.com.ua/image/cache/catalog/products/payalnik-dlya-plastikovyh-trub-edon-edp-1000t-2-1000x1000.jpg"
-      ],
-      "decision": "21.12.2026, партія 31 № 1876: фото власника — першим, решта після; 24.12.2026, власник: фото 6443451889 (новіша версія) прибрати"
-    },
     "1969530655": {
       "first": [
         "https://tvoe.ua/medialibrary/1289121/img-6605.jpeg"
@@ -213,13 +203,33 @@
     },
     "1982285576": {
       "drop": [
+        "6489804996",
         "6489804998",
+        "6489804999",
+        "6489805002",
         "6489805007"
       ],
       "first": [
-        "6489804996"
+        "https://images.prom.ua/8027665533_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665576_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665606_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665646_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665774_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665871_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665971_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027666034_w1280_h1280_nabor-instrumentov-molder.jpg"
       ],
-      "decision": "24.12.2026, власник (№ 1935): прибрати фото № 1 і № 5 — на них не цей набір"
+      "add": [
+        "https://images.prom.ua/8027665533_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665576_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665606_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665646_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665774_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665871_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027665971_w1280_h1280_nabor-instrumentov-molder.jpg",
+        "https://images.prom.ua/8027666034_w1280_h1280_nabor-instrumentov-molder.jpg"
+      ],
+      "decision": "24.12.2026, власник (№ 1935 Molder MT60219): вісім його фото в його порядку, перше — головне; у фід — наші копії з картки Prom. Від постачальника лишається схема складу 6489805010; на решті — інший набір (108 предметів) або дрібна копія першого фото"
     },
     "1986128539": {
       "first": [
