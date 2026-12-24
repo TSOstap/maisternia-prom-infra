@@ -51,6 +51,10 @@ const HEAD_WORDS = /(?<!\p{L})(?:від|до|понад|близько|приб�
 const onlyNumbers = (s) => !/[^\d\s.,;:×*/|–—−+±~≈≤≥<>()-]/u.test(s.replace(HEAD_WORDS, " "));
 const INCH_FRACTION = /^(?:\d+[ -])?\d+\/(?:2|4|8|16|32|64)$/; // «1/4» під записом у міліметрах — це дюйми
 const YES_NO = /^(?:так|ні|є|немає|да|нет|есть)$/iu;
+// Назви, яких Prom не створює, а зводить до свого числового поля й губить діапазон (імпорт 24.12: «Кут нахилу, °» = «0–45» зник із трьох карток).
+const LOST_BY_PROM = /^(?:кут|угол) (?:нахилу|різу|наклона|реза), °$/;
+/** «250 Вт (S2 | 15 хв)»: риска в Prom ділить значення на два, тому всередині дужок — «/». Списки «Свердління | Довбання» не чіпаємо. */
+const keepTogether = (s) => s.replace(/\([^()]*\)/g, (part) => part.replace(/\s*\|\s*/g, " / "));
 const get = (object, key) => (object && Object.hasOwn(object, key) ? object[key] : undefined);
 
 /** Справжня категорія товару в Prom: частину товарів Prom сам переніс в інші категорії, а в таблиці лишилась стара. */
@@ -66,7 +70,8 @@ export function promUnitParams(params, categoryId, units = PROM_UNITS) {
     return { name, value, unit: "" };
   };
   const here = (categories) => categories.includes(String(categoryId));
-  return params.map((p) => {
+  return params.map((given) => {
+    const whole = keepTogether(given.value), p = whole === given.value ? given : { ...given, value: whole };
     const key = unitNameKey(p.name);
     if (here(get(units.lists, key) ?? [])) return p; // у цій категорії це список готових значень
     const field = Object.entries(get(units.category, key) ?? {}).find(([, categories]) => here(categories))?.[0];
@@ -79,7 +84,10 @@ export function promUnitParams(params, categoryId, units = PROM_UNITS) {
     }
     const cut = splitTail(value), number = cut && plainNumber(cut.head);
     if (number && sameUnit(cut.tail, shown)) return { ...p, value: number, unit: shown };
-    if (cut && onlyNumbers(cut.head)) return rename(p, `${name}, ${inName(cut.tail)}`, cut.head);
+    if (cut && onlyNumbers(cut.head)) {
+      const next = `${name}, ${inName(cut.tail)}`;
+      return LOST_BY_PROM.test(unitNameKey(next)) ? rename(p, `${name} (діапазон)`, value) : rename(p, next, cut.head);
+    }
     return rename(p, `${name} (${YES_NO.test(value) ? "наявність" : "докладніше"})`, value);
   });
 }

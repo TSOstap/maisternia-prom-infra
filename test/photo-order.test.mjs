@@ -150,3 +150,11 @@ test("рішення власника 24.12: № 1935 Molder MT60219 — віс�
   assert.deepEqual(ownerPhotoRule("1900948566"), { ...ownerPhotoRule("1900948566"), first: ["6489755898"] }); // GTM: порядок власника, чужих фото немає
   assert.equal(ownerPhotoRule("1900948566").add, undefined);
 });
+
+test("24.12: фото власника Redbo UAG-21/125PRO і Edon UNS-21/25BL не змінить «Оновити товари»", () => {
+  const u = (id) => `https://images.prom.ua/${id}_x.jpg`, ids = (list) => list.map((x) => /\/(\d+)_/.exec(x)[1]);
+  assert.deepEqual(ids(applyOwnerPhotos([u(7860772764)], ownerPhotoRule("3262897897"))), ["8028278721", "8028278772", "8028278828"]);
+  assert.deepEqual(ids(applyOwnerPhotos([u(7860772764), u(111)], ownerPhotoRule("3262897897"))), ["8028278721", "8028278772", "8028278828", "111"]); // нове фото постачальника — після фото власника
+  const saw = [5893548625, 5893548862, 5893548993, 5893549070, 5893549321, 5893549544, 5893549588, 5893550016];
+  assert.deepEqual(ids(applyOwnerPhotos(saw.map(u), ownerPhotoRule("2231622642"))), ["5893548625", "5893548862", "5893548993", "5893549070", "5893549321", "8028283634", "5893550016"]);
+});

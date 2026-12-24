@@ -616,6 +616,17 @@
       ],
       "decision": "21.12.2026, партія 38 № 2346: фото власника — після першого; фото власника — після першого"
     },
+    "2231622642": {
+      "drop": [
+        "5893549544",
+        "5893549588"
+      ],
+      "add": [
+        "https://images.prom.ua/8028283634_w1280_h1280_akkumulyatornaya-tsepnaya-pila.jpg"
+      ],
+      "addAfter": 5,
+      "decision": "24.12.2026, власник («питання-постачальнику», № 3 Edon UNS-21/25BL): фото кейса з двома акумуляторами замість двох фото кейса з одним; у фід — наша копія з картки Prom"
+    },
     "2233937487": {
       "first": [
         "5901419718"
@@ -788,6 +799,22 @@
         "https://images.prom.ua/8024509457_w1280_h1280_akkumulyatornyj-ruchnoj-pylesos.jpg"
       ],
       "decision": "23.12.2026, партія 40 № 2515 PROFI-TEC PVC2120BL: 7 фото власника — перше першим, решта після нашого першого; у фід — наші копії з картки Prom"
+    },
+    "3262897897": {
+      "drop": [
+        "7860772764"
+      ],
+      "first": [
+        "https://images.prom.ua/8028278721_w1280_h1280_akkumulyatornaya-uglovaya-shlifmashina.jpg",
+        "https://images.prom.ua/8028278772_w1280_h1280_akkumulyatornaya-uglovaya-shlifmashina.jpg",
+        "https://images.prom.ua/8028278828_w1280_h1280_akkumulyatornaya-uglovaya-shlifmashina.jpg"
+      ],
+      "add": [
+        "https://images.prom.ua/8028278721_w1280_h1280_akkumulyatornaya-uglovaya-shlifmashina.jpg",
+        "https://images.prom.ua/8028278772_w1280_h1280_akkumulyatornaya-uglovaya-shlifmashina.jpg",
+        "https://images.prom.ua/8028278828_w1280_h1280_akkumulyatornaya-uglovaya-shlifmashina.jpg"
+      ],
+      "decision": "24.12.2026, власник («питання-постачальнику», № 2 Redbo UAG-21/125PRO: «фото поміняй»): три його фото в його порядку — болгарка з двома акумуляторами, кейс, відкритий кейс з комплектом; у фід — наші копії з картки Prom. Старе фото постачальника прибрано"
     }
   }
 }
