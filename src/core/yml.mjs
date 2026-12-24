@@ -7,7 +7,7 @@
  *   - XML пишеться потоком у sink, тому 30 тис. товарів не впираються в ліміт довжини рядка V8. */
 import crypto from "node:crypto";
 import { mtText } from "./text.mjs";
-import { DEFAULT_PRICING, MANUAL_ANCHOR_COLUMN, MANUAL_PRICE_COLUMN, OWNER_PRICE_COLUMN, cheapFinal, finalStep, mtMoney, rowPrices } from "./pricing.mjs";
+import { DEFAULT_PRICING, MANUAL_ANCHOR_COLUMN, MANUAL_PRICE_COLUMN, OWNER_PRICE_COLUMN, cheapFinal, cheapFloor, finalStep, mtMoney, rowPrices } from "./pricing.mjs";
 import { prosaleFor } from "./prosale.mjs";
 import { formatYmlDate } from "./time.mjs";
 import { FROZEN_COLUMNS, GROUP_HEADERS, YML_HEADERS, canonicalGroups, contentSha, idsSha, rowSeal, SEAL_COLUMN } from "./seal.mjs";
@@ -156,7 +156,7 @@ function expectedPrices(r, price, available, pricing) {
   // № 87 (ціни без копійок): перехідний стан — «Ціни» ще не перерахували рядок, чинні ціни з копійками теж погоджені (не ізолюємо товар).
   // 17.12.2026 (надбавка −5 замість +5, рішення власника): так само — ціни за попередньою надбавкою (+5, DEFAULT_PRICING) погоджені,
   // доки «Ціни» не перерахували рядок (товар не ізолюємо, фід не блокуємо).
-  // 23.12.2026 (правило «до 500 грн», pricing.cheap): ціни за попереднім правилом (без cheap) теж погоджені до перерахунку «Цінами».
+  // 23.12.2026 (правило недорогих товарів, pricing.cheap): ціни за попереднім правилом (без cheap) теж погоджені до перерахунку «Цінами».
   const plain = pricing.cheap ? { ...pricing, cheap: undefined } : pricing;
   const bases = [pricing];
   if (plain !== pricing) bases.push(plain);
@@ -174,13 +174,13 @@ function expectedPrices(r, price, available, pricing) {
   const same = (e) => Number(r["Ціна"]) === e.base && Number(r["Ціна кінцева"]) === e.final;
   const hit = variants.find(same);
   if (hit) return hit;
-  // Правило «до 500 грн» залежить ще й від ставки комісії та дропу: змінено категорію, тариф чи файл ставок або «Оновити товари» порахували
+  // Правило pricing.cheap залежить ще й від ставки комісії та дропу: змінено категорію, тариф чи файл ставок або «Оновити товари» порахували
   // ціну від нового дропу («Дроп-ціна» пишуть лише «Ціни») — доки «Ціни» не перерахували рядок, погоджена будь-яка ціна правила: крок 4 грн,
-  // від РРЦ до ціни за найгірших умов (дроп = РРЦ, ставка 15 %). Інакше товар зник би з продажу. Довільна ціна й далі не проходить.
+  // від найнижчої ціни правила до ціни за найгірших умов (дроп = РРЦ, ставка 15 %). Інакше товар зник би з продажу. Довільна ціна й далі не проходить.
   const std = own.rule.kind === "standard" ? own : rowPrices(bare, price, available, pricing, ps, drop);
   if (std.rule.cheap) {
     const final = Number(r["Ціна кінцева"]), step = finalStep(pricing);
-    const lo = Math.ceil(price / step - 1e-9) * step, hi = cheapFinal(price, price, 15, pricing, ps?.k ?? 1);
+    const lo = cheapFloor(price, 0, pricing), hi = cheapFinal(price, price, 15, pricing, ps?.k ?? 1);
     if (final >= lo && final <= hi && Math.abs(final / step - Math.round(final / step)) < 1e-9) {
       const e = { ...std, base: mtMoney(final / (1 - pricing.discount / 100)), final };
       if (same(e)) return e;

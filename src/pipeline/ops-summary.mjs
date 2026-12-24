@@ -57,6 +57,7 @@ export function ownerSummary(op, report) {
     if (n(mp.active) || n(mp.anchored) || n(mp.cleared)) lines.push(`«Ціна вручну» (поки РРЦ та сама): діє ${n(mp.active)}${n(mp.anchored) ? `; нових ${n(mp.anchored)} (записано РРЦ «при ціні постачальника»)` : ""}${n(mp.cleared) ? `; знято ${n(mp.cleared)} (постачальник змінив РРЦ)` : ""}`);
     const mism = Object.values(sk.mismatch || {}).reduce((a, b) => a + n(b), 0);
     if (mism) lines.push(`Не змінено ${mism}: у постачальника змінились назва / артикул тощо — спершу «Оновити товари»`);
+    if (n(st.reworded)) lines.push(`Постачальник уточнив назву (артикул той самий): ${n(st.reworded)} — ціни й наявність беруться як завжди; нові назви прийме «Оновити товари»${(st.rewordedKit || []).length ? `; змінилась комплектація у ${n(st.rewordedKitCount) || st.rewordedKit.length} — перевірте картки: ${st.rewordedKit.join(", ")}${n(st.rewordedKitCount) > st.rewordedKit.length ? "…" : ""}` : ""}`);
     if (n(sk.missing)) lines.push(`Немає у фіді постачальника: ${n(sk.missing)} — їх перевіряє «Оновити товари»`);
     if (n(sk.removed) || n(sk.gone)) lines.push(`Пропущено видалені: ${n(sk.removed) + n(sk.gone)}`);
     if (r.feed?.offers) lines.push(`Товарів у фіді: ${n(r.feed.offers)}`);

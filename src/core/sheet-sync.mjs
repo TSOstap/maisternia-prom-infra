@@ -8,7 +8,7 @@
  *   «Заморожені ID»    — свідомо виключені ID; сюди ж потрапляють ВІДХИЛЕНІ власником позиції (щоб не з'являлися знову).
  *   «Журнал»           — формат mtUpdate: [час, аркуш, ID, поле, було, стало, статус] + підсумок «СИСТЕМА / ЗАВЕРШЕНО». */
 import { mtDecode, mtKey, mtText, sha256 } from "./text.mjs";
-import { LIVE_COLUMNS, MATCH, changeEntries, planRows, readSheet } from "./sync-plan.mjs";
+import { LIVE_COLUMNS, MATCH, REWORDED_OVERLAP, changeEntries, nameOverlap, planRows, readSheet } from "./sync-plan.mjs";
 import { YML_HEADERS, SEAL_COLUMN, approvalManifest, rowSeal } from "./seal.mjs";
 import { rowPrices } from "./pricing.mjs";
 import { cardKeys, resolveUnknownOffers } from "./identity.mjs";
@@ -208,7 +208,7 @@ export function candidateRow(offer, full, stamp, pricing, catalog = null) {
   let p = { base: "", final: "", discount: "", availability: "-" }, status = MATCH.OK;
   if (offer.currency && offer.currency !== "UAH") status = MATCH.UNKNOWN_CURRENCY;
   else if (typeof offer.available !== "boolean") status = MATCH.UNKNOWN_AVAILABILITY;
-  // 23.12.2026: новинка з РРЦ до 500 грн — одразу за правилом pricing.cheap (категорії ще немає — обережна комісія; далі рахують «Ціни»)
+  // 23.12.2026: недорога новинка — одразу за правилом pricing.cheap (категорії ще немає — обережна комісія; далі рахують «Ціни»)
   else { try { p = rowPrices({}, offer.price, offer.available, pricing, null, Number.isFinite(offer.drop) ? offer.drop : null); } catch { status = MATCH.INVALID_PRICE; } }
   if (status !== MATCH.OK) notes.push("у постачальника некоректні дані: " + status);
   const row = Object.fromEntries(QUEUE_HEADERS.map((k) => [k, ""]));
@@ -478,17 +478,8 @@ export function refreshQueueRow(row, offer, full, { stamp, catalog = null, clean
   return { row: r, entries, notes, recheck, recheckNote, sha, changed: Boolean(prevSha && sha !== prevSha), verified: Boolean(verifiedCmd || supplierCmd), seoOwn };
 }
 
-/** Частка спільних слів і чисел двох назв (0…1): 1 — той самий набір, обидві порожні — теж 1. */
-export function nameOverlap(a, b) {
-  const words = (s) => new Set(mtText(s).toLowerCase().match(/\p{L}+|\p{N}+/gu) || []);
-  const x = words(a), y = words(b);
-  if (!x.size && !y.size) return 1;
-  let same = 0;
-  for (const w of x) if (y.has(w)) same++;
-  return (2 * same) / (x.size + y.size);
-}
-/** Від цієї частки (за незмінного артикула) зміна назви — уточнення того самого товару, а не інший товар під тим самим ID. */
-export const REWORDED_OVERLAP = 0.6;
+// Частка спільних слів двох назв і її поріг — у sync-plan.mjs (той самий критерій і в «Цінах»).
+export { nameOverlap, REWORDED_OVERLAP };
 
 /**
  * Основний каталог (погоджено 23.10.2026): постачальник під тим самим ID змінив модель / артикул / інші дані — приймаємо

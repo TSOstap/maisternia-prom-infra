@@ -6,12 +6,16 @@
  *  лише «Оновити товари». Тому рядок НЕ змінюється, якщо:
  *   • товар видалено (Catalog Controls) або «ВИДАЛЕНИЙ_У_ПОСТАЧАЛЬНИКА» (повернення оформлює «Оновити товари»);
  *   • товару немає у фіді (присутність і пороги зникнення — лише «Оновити товари»);
- *   • дані постачальника не збігаються з карткою (змінились назва / артикул тощо — їх приймає «Оновити товари», потім ціни).
+ *   • дані постачальника не збігаються з карткою (змінився артикул, назва стала зовсім іншою тощо — їх приймає «Оновити товари», потім ціни).
+ *  Рішення власника 24.12.2026 («поміняй так щоб ціни і наявність знову підтягувались»): постачальник лише уточнив назву (той самий ID і
+ *  артикул, більшість слів ті самі — rewordedOffer) — ціна й наявність оновлюються; саму назву далі приймає «Оновити товари». Якщо в назві
+ *  змінилась комплектація (АКБ, «без АКБ», кількість) — теж, але товар іде в підсумок окремим списком: картку треба перевірити.
  *  «Оновлено» змінюється лише в рядках, де змінилась ціна, наявність, кількість або стан синхронізації. Масова зміна наявності понад
  *  поріг (як у синхронізації: більший із 50 товарів і 2 % каталогу) — нічого не пишемо. */
 import { mtText } from "./text.mjs";
-import { LIVE_COLUMNS, MATCH, planRows, readSheet, changeEntries } from "./sync-plan.mjs";
+import { LIVE_COLUMNS, MATCH, planRows, readSheet, changeEntries, rewordedOffer } from "./sync-plan.mjs";
 import { PRESENCE, PRESENCE_COLUMN } from "./supplier-presence.mjs";
+import { kitSignature } from "./identity.mjs";
 import { OWNER_AVAILABILITY_COLUMN, effectiveAvailability } from "./owner-availability.mjs";
 import { MANUAL_PRICE_COLUMN, MANUAL_ANCHOR_COLUMN, ownerCost } from "./pricing.mjs";
 
@@ -22,6 +26,15 @@ export const MAIN_TITLE = "Основний каталог";
 export const DROP_COLUMN = "Дроп-ціна";
 const STAMP_COL = LIVE_COLUMNS.indexOf("Оновлено");
 const COST = LIVE_COLUMNS.indexOf("Ціна постачальника");
+/** Чи змінилась комплектація в назві постачальника. Суворіше за kitConflict (той порівнює лише те, що є в обох назвах, — для пошуку дублів):
+ *  тут «з'явилось / зникло» — теж зміна, а ємність читається в будь-якому записі («А·год», «А/г», «Агод», «Ач», «Аh»). */
+const AH = /(\d+(?:\.\d+)?)\s*([мm]?)[аa]\s*[·*./]?\s*(?:год|г|ч|h)(?![\p{L}\p{N}])/gu;
+const kitOf = (name) => {
+  const s = kitSignature(name), text = mtText(name).normalize("NFKC").toLowerCase().replace(/,/g, ".");
+  const ah = [...new Set([...text.matchAll(AH)].map((m) => Number(m[1]) / (m[2] ? 1000 : 1)))].sort((x, y) => x - y).join("|");
+  return JSON.stringify([ah, s.batteries, s.solo, s.pieces]);
+};
+export const kitChanged = (before, after) => kitOf(before) !== kitOf(after);
 export const PRICES_SKIP = Object.freeze({ REMOVED: "REMOVED", GONE: "GONE", MISSING: "MISSING", MISMATCH: "MISMATCH" });
 
 /**
@@ -34,13 +47,23 @@ export function planPrices({ values, offers, stamp, pricing, removed = new Set()
   const offerOf = offers instanceof Map ? (sid) => offers.get(sid) : (sid) => offers[sid];
   const skipped = { removed: 0, gone: 0, missing: 0, mismatch: {} };
   const missingIds = []; // товари каталогу, яких немає у фіді постачальника — для пояснення власнику (перші 50)
+  // 24.12.2026: уточнена назва того самого товару не зупиняє ціну й наявність — для зіставлення беремо нову назву (у таблицю вона не пишеться).
+  const UA = "Назва постачальника UA", RU = "Назва постачальника RU";
+  const reworded = new Map(), rewordedIds = [], rewordedKit = []; // індекс рядка → чи змінилась комплектація
+  const matched = main.rows.map((row, i) => {
+    const offer = offerOf(mtText(row["ID постачальника"]));
+    if (!rewordedOffer(row, offer)) return row;
+    reworded.set(i, kitChanged(row[UA], offer.nameUa) || kitChanged(row[RU], offer.nameRu));
+    return { ...row, [UA]: offer.nameUa, [RU]: offer.nameRu };
+  });
   // Рішення власника 16.11 (№ 63): «Ціна власника» — постійна (не очищується); «Ціна вручну» — поки РРЦ та сама (якір пишуть «Ціни»).
-  const plan = planRows(main.rows, offers, stamp, pricing).map((p, i) => {
+  const plan = planRows(matched, offers, stamp, pricing).map((p, i) => {
     const keep = (why) => ({ ...p, next: p.before.slice(), skip: why });
     if (removed.has(p.id)) { skipped.removed++; return keep(PRICES_SKIP.REMOVED); }
     if (mtText(main.rows[i][PRESENCE_COLUMN]).trim() === PRESENCE.GONE) { skipped.gone++; return keep(PRICES_SKIP.GONE); }
     if (p.match === MATCH.MISSING) { skipped.missing++; missingIds.push(p.id); return keep(PRICES_SKIP.MISSING); }
     if (p.match !== MATCH.OK) { skipped.mismatch[p.match] = (skipped.mismatch[p.match] || 0) + 1; return keep(PRICES_SKIP.MISMATCH); }
+    if (reworded.has(i)) { rewordedIds.push(p.id); if (reworded.get(i)) rewordedKit.push(p.id); }
     // Рішення власника 14.11: «Наявність власника» (ту саму ефективну наявність уже порахував planRows); постачальник оновив наявність
     // (стала як у клітинці власника) — клітинку власника очистити.
     const row = main.rows[i], offer = offerOf(mtText(row["ID постачальника"]));
@@ -71,6 +94,7 @@ export function planPrices({ values, offers, stamp, pricing, removed = new Set()
     rows: main.rows.length, changedProducts: changed.length,
     supplierPriceChanged: diff("Ціна постачальника"), salePriceChanged: diff("Ціна кінцева"), availabilityChanged: diff("Наявність"),
     becameAvailable, becameUnavailable, quantityChanged: diff("Кількість постачальника"), skipped, missingIds: missingIds.slice(0, 50),
+    reworded: rewordedIds.length, rewordedIds: rewordedIds.slice(0, 50), rewordedKit: rewordedKit.slice(0, 50), rewordedKitCount: rewordedKit.length,
     bigPriceChanges: big.length, bigPriceList: big.slice(0, 20), dropChanged: plan.filter((p) => p.drop).length,
     // «Наявність власника»: діє (наявність власника замість постачальника) / очищується (постачальник оновив наявність).
     ownerAvailability: { active: plan.filter((p) => p.ownerRule === "owner").length, cleared: plan.filter((p) => p.clearOwner).length },

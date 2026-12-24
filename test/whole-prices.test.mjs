@@ -32,7 +32,7 @@ test("17.12.2026: робочий шлях (productionConfig) — надбавк�
   const prod = productionConfig(CONFIG);
   assert.equal(PRODUCTION_PRICE_EXTRA, -5);
   assert.equal(prod.pricing.extra, -5);
-  assert.deepEqual({ ...prod.pricing, extra: undefined, cheap: undefined }, { ...CONFIG.pricing, extra: undefined, cheap: undefined }); // cheap — правило «до 500 грн» (23.12, test/cheap-price.test.mjs)
+  assert.deepEqual({ ...prod.pricing, extra: undefined, cheap: undefined }, { ...CONFIG.pricing, extra: undefined, cheap: undefined }); // cheap — правило для РРЦ до 1500 грн (23–24.12, test/cheap-price.test.mjs)
   assert.equal(CONFIG.pricing.extra, 5);
 });
 

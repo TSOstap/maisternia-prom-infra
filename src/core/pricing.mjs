@@ -101,15 +101,25 @@ export const finalStep = (pricing) => mtMoney(wholeStep(pricing.discount) * (1 -
  *  «Ціни власника» / «Ціни вручну».
  *  Ціна для покупця — найменша з кроком 4 грн, яка не нижча за РРЦ і лишає заробіток не менше норми:
  *  ціна − комісія Prom (rate, % на «Економі», × множник тарифу k) − дроп × purchase − внесок у «Дешеву доставку».
- *  Дропу немає — оцінка dropShare × РРЦ. Не вище maxRaise × РРЦ — захист від помилкового дропу. */
+ *  Дропу немає — оцінка dropShare × РРЦ. Не вище maxRaise × РРЦ — захист від помилкового дропу.
+ *  Рішення власника 24.12.2026 («4. Так»): для РРЦ від cheap.notBelowRrp (1000) до cheap.below (1500) звичайна ціна РРЦ − 5 лишається
+ *  скрізь, де заробіток уже не менший за норму; де менший — ціна піднімається з тим самим кроком, доки норма не набереться. */
 export function cheapFinal(rrp, drop, rate, pricing, k = 1) {
   const c = pricing.cheap, step = finalStep(pricing);
   const from = (table, p) => table.find(([min]) => p >= min)?.[1] ?? 0; // таблиці — від більшої ціни до меншої
   const buy = c.purchase * (Number.isFinite(drop) && drop > 0 ? drop : rrp * c.dropShare);
   const enough = (p) => p - prosaleCommission(p, rate, k) - buy - from(c.delivery, p) >= from(c.profit, p) - 1e-9;
-  let p = Math.ceil(rrp / step - 1e-9) * step;
+  let p = cheapFloor(rrp, rate, pricing, k);
   while (!enough(p) && p + step <= rrp * c.maxRaise) p += step;
   return mtMoney(p);
+}
+
+/** Найнижча ціна правила pricing.cheap: до cheap.notBelowRrp — РРЦ, округлена вгору до кроку; далі — звичайна ціна (РРЦ − 5, а на
+ *  дорожчому тарифі ProSale — з його націнкою). */
+export function cheapFloor(rrp, rate, pricing, k = 1) {
+  const step = finalStep(pricing);
+  if (rrp < (pricing.cheap.notBelowRrp ?? Infinity)) return mtMoney(Math.ceil(rrp / step - 1e-9) * step);
+  return fromFinal0(mtMoney(rrp + pricing.extra), true, pricing, k > 1 ? { k, rate } : null).final;
 }
 
 /** prosale — { k, rate } тарифу ProSale рядка (src/core/prosale.mjs prosaleFor) або null: тоді формула точно як раніше. */
