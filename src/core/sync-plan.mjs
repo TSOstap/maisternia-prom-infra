@@ -47,6 +47,24 @@ export function matchOffer(row, offer) {
   return MATCH.OK;
 }
 
+/** Частка спільних слів і чисел двох назв (0…1): 1 — той самий набір, обидві порожні — теж 1. */
+export function nameOverlap(a, b) {
+  const words = (s) => new Set(mtText(s).toLowerCase().match(/\p{L}+|\p{N}+/gu) || []);
+  const x = words(a), y = words(b);
+  if (!x.size && !y.size) return 1;
+  let same = 0;
+  for (const w of x) if (y.has(w)) same++;
+  return (2 * same) / (x.size + y.size);
+}
+/** Від цієї частки (за незмінного артикула) зміна назви — уточнення того самого товару, а не інший товар під тим самим ID. */
+export const REWORDED_OVERLAP = 0.6;
+/** Рядок відрізняється від offer лише уточненою назвою: ID той самий, артикул є й не змінився, обидві назви майже ті самі. matchOffer
+ *  (точний порт LIVE) такий рядок не зіставляє — рішення приймає той, хто викликає (src/core/prices-only.mjs). */
+export function rewordedOffer(row, offer) {
+  if (!mtSku(row["Артикул постачальника"]) || matchOffer(row, offer) !== MATCH.IDENTITY_CHANGED) return false;
+  return Math.min(nameOverlap(row["Назва постачальника UA"], offer.nameUa), nameOverlap(row["Назва постачальника RU"], offer.nameRu)) >= REWORDED_OVERLAP;
+}
+
 /**
  * Чистий план. Помилки зіставлення не замінюють перевірені операційні значення порожнечею.
  * offers — Map<id, offer> (потоковий парсер) або об'єкт.

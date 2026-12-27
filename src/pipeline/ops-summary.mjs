@@ -36,7 +36,14 @@ export function ownerSummary(op, report) {
   }
   // Гібрид (рішення власника 16.11): «Оновити з Хорошопу» = оновлення списку з «Excel (розширений)» + «Ціни».
   const hr = report?.horoshopRefresh;
-  if (op === "horoshop" && hr) lines.push(hr.state === "REFRESHED" ? `Excel Хорошопу оновлено: ${n(hr.count)} рядків (файл від ${hr.lastModified || "?"})` : `Excel Хорошопу: ${clip(hr.reason || hr.state)}`);
+  // 15.12: спершу Хорошоп API; збій API → Excel (apiError — чому не API).
+  if (op === "horoshop" && hr) {
+    if (hr.state === "REFRESHED" && hr.source === "api") lines.push(`Хорошоп (API) оновлено: ${n(hr.count)} товарів`);
+    else lines.push(hr.state === "REFRESHED" ? `Excel Хорошопу оновлено: ${n(hr.count)} рядків (файл від ${hr.lastModified || "?"})` : `Excel Хорошопу: ${clip(hr.reason || hr.state)}`);
+    if (hr.apiError) lines.push(`Хорошоп API не спрацював (${clip(hr.apiError)}) — взято Excel`);
+  }
+  // 15.12: звичайні «Ціни» теж оновлюють список з API (якщо задано облікові дані); збій — «Ціни» за збереженим списком.
+  if (op === "prices" && hr) lines.push(hr.state === "REFRESHED" ? `Хорошоп (API) оновлено: ${n(hr.count)} товарів` : `Хорошоп API: ${clip(hr.reason || hr.state)} — ціни за попереднім списком`);
   if ((op === "prices" || op === "horoshop") && r.stats) {
     const st = r.stats, sk = st.skipped || {};
     if (st.written != null) lines.push(`Оновлено товарів: ${n(st.written)}${n(st.notWritten) ? `; не записано ${n(st.notWritten)} (таблицю змінено під час операції)` : ""}`);
@@ -50,6 +57,7 @@ export function ownerSummary(op, report) {
     if (n(mp.active) || n(mp.anchored) || n(mp.cleared)) lines.push(`«Ціна вручну» (поки РРЦ та сама): діє ${n(mp.active)}${n(mp.anchored) ? `; нових ${n(mp.anchored)} (записано РРЦ «при ціні постачальника»)` : ""}${n(mp.cleared) ? `; знято ${n(mp.cleared)} (постачальник змінив РРЦ)` : ""}`);
     const mism = Object.values(sk.mismatch || {}).reduce((a, b) => a + n(b), 0);
     if (mism) lines.push(`Не змінено ${mism}: у постачальника змінились назва / артикул тощо — спершу «Оновити товари»`);
+    if (n(st.reworded)) lines.push(`Постачальник уточнив назву (артикул той самий): ${n(st.reworded)} — ціни й наявність беруться як завжди; нові назви прийме «Оновити товари»${(st.rewordedKit || []).length ? `; змінилась комплектація у ${n(st.rewordedKitCount) || st.rewordedKit.length} — перевірте картки: ${st.rewordedKit.join(", ")}${n(st.rewordedKitCount) > st.rewordedKit.length ? "…" : ""}` : ""}`);
     if (n(sk.missing)) lines.push(`Немає у фіді постачальника: ${n(sk.missing)} — їх перевіряє «Оновити товари»`);
     if (n(sk.removed) || n(sk.gone)) lines.push(`Пропущено видалені: ${n(sk.removed) + n(sk.gone)}`);
     if (r.feed?.offers) lines.push(`Товарів у фіді: ${n(r.feed.offers)}`);

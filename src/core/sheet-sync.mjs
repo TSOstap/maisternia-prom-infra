@@ -8,15 +8,15 @@
  *   «Заморожені ID»    — свідомо виключені ID; сюди ж потрапляють ВІДХИЛЕНІ власником позиції (щоб не з'являлися знову).
  *   «Журнал»           — формат mtUpdate: [час, аркуш, ID, поле, було, стало, статус] + підсумок «СИСТЕМА / ЗАВЕРШЕНО». */
 import { mtDecode, mtKey, mtText, sha256 } from "./text.mjs";
-import { LIVE_COLUMNS, MATCH, changeEntries, planRows, readSheet } from "./sync-plan.mjs";
+import { LIVE_COLUMNS, MATCH, REWORDED_OVERLAP, changeEntries, nameOverlap, planRows, readSheet } from "./sync-plan.mjs";
 import { YML_HEADERS, SEAL_COLUMN, approvalManifest, rowSeal } from "./seal.mjs";
-import { mtPrices } from "./pricing.mjs";
+import { rowPrices } from "./pricing.mjs";
 import { cardKeys, resolveUnknownOffers } from "./identity.mjs";
 import { buildDupIndex, compareEntries, dupNote, findDuplicates, kitDifferences, rowEntry } from "./dup-check.mjs";
 import { INTAKE_RULES, changedParts, rawFromOffer, rawFromQueueRow, sheetFingerprint, verifyReady, watchFingerprint } from "./intake.mjs";
 import { buildCharacteristics, cleanDescription } from "./prom-attributes.mjs";
 import { CATEGORY_CONFIRMED } from "./prom-categories.mjs";
-import { PRESENCE_COLUMNS, holdLimit } from "./supplier-presence.mjs";
+import { PRESENCE, PRESENCE_COLUMN, PRESENCE_COLUMNS, holdLimit } from "./supplier-presence.mjs";
 import { enabled as ownerPriorityEnabled, OP_MAIN_COLUMNS, prepareRow, finishRow, stateCell, markCell, approvalState } from "./owner-priority.mjs";
 import { STATE_COLUMN, WARNING_MARK_COLUMN, PARAMS_FIELD, acceptSupplier, markCustom, parseParams, hv } from "./field-control.mjs";
 import { WARN_SHEET, pendingActions, CLASSIFY_SHEET, CLASSIFY, pendingClassifications } from "../pipeline/supplier-warnings.mjs";
@@ -208,7 +208,8 @@ export function candidateRow(offer, full, stamp, pricing, catalog = null) {
   let p = { base: "", final: "", discount: "", availability: "-" }, status = MATCH.OK;
   if (offer.currency && offer.currency !== "UAH") status = MATCH.UNKNOWN_CURRENCY;
   else if (typeof offer.available !== "boolean") status = MATCH.UNKNOWN_AVAILABILITY;
-  else { try { p = mtPrices(offer.price, offer.available, pricing); } catch { status = MATCH.INVALID_PRICE; } }
+  // 23.12.2026: недорога новинка — одразу за правилом pricing.cheap (категорії ще немає — обережна комісія; далі рахують «Ціни»)
+  else { try { p = rowPrices({}, offer.price, offer.available, pricing, null, Number.isFinite(offer.drop) ? offer.drop : null); } catch { status = MATCH.INVALID_PRICE; } }
   if (status !== MATCH.OK) notes.push("у постачальника некоректні дані: " + status);
   const row = Object.fromEntries(QUEUE_HEADERS.map((k) => [k, ""]));
   Object.assign(row, {
@@ -285,8 +286,20 @@ export function applyOwnerPhotos(pictures, rule) {
   if (!rule) return pictures;
   const drop = new Set((rule.drop || []).map(String));
   const kept = pictures.filter((u) => !drop.has(photoId(u)));
-  const head = (rule.first || []).map(String).map((f) => kept.find((u) => photoId(u) === f)).filter(Boolean);
-  return [...head, ...kept.filter((u) => !head.includes(u))];
+  // 17.12.2026 (партія 29): first може вказувати й на фото з add (повний URL) — тоді воно стає першим.
+  const addAll = (rule.add || []).map(String).filter(Boolean);
+  const head = (rule.first || []).map(String)
+    .map((f) => kept.find((u) => photoId(u) === f) || addAll.find((a) => photoId(a) === photoId(f)))
+    .filter(Boolean);
+  const ordered = [...head, ...kept.filter((u) => !head.includes(u))];
+  // 17.12.2026 (партія 27): add — фото власника, яких немає в постачальника (повні URL, напр. з сайту виробника); стають після перших
+  // addAfter фото (за замовчуванням — після нашого першого фото: власник: «якщо я добавляю фото і не пишу порядок — став після нашого першого»).
+  const add = addAll.filter((a) => !ordered.some((u) => photoId(u) === photoId(a)));
+  if (!add.length) return ordered;
+  const ourFirst = ordered.findIndex((u) => !addAll.includes(u));
+  const def = ourFirst < 0 ? ordered.length : ourFirst + 1;
+  const at = Math.min(Number.isInteger(rule.addAfter) && rule.addAfter >= 0 ? rule.addAfter : def, ordered.length);
+  return [...ordered.slice(0, at), ...add, ...ordered.slice(at)];
 }
 /** Фото постачальника для «Фото JSON». Рішення власника 06.11: той самий набір фото в іншому порядку — лишаємо порядок каталогу
  *  (власник переставив головне фото); змінився набір (додано / прибрано фото) — повний список постачальника.
@@ -465,6 +478,9 @@ export function refreshQueueRow(row, offer, full, { stamp, catalog = null, clean
   return { row: r, entries, notes, recheck, recheckNote, sha, changed: Boolean(prevSha && sha !== prevSha), verified: Boolean(verifiedCmd || supplierCmd), seoOwn };
 }
 
+// Частка спільних слів двох назв і її поріг — у sync-plan.mjs (той самий критерій і в «Цінах»).
+export { nameOverlap, REWORDED_OVERLAP };
+
 /**
  * Основний каталог (погоджено 23.10.2026): постачальник під тим самим ID змінив модель / артикул / інші дані — приймаємо
  * автоматично: сирі поля, «Модель», фото (повним списком, у його порядку); ціна й наявність — planRows.
@@ -553,6 +569,8 @@ export function refreshMainRow(row, offer, full, { stamp, skuInUse = () => "", c
     }
   }
   const identity = mtKey(pre.nameUa) !== mtKey(r["Назва постачальника UA"]) || mtKey(pre.nameRu) !== mtKey(r["Назва постачальника RU"]) || pre.sku !== newSku;
+  // Уточнення назви того самого товару: артикул є й не змінився, і обидві назви майже ті самі (виправлено цифру чи слово).
+  const reworded = identity && newSku !== "" && pre.sku === newSku && Math.min(nameOverlap(pre.nameUa, r["Назва постачальника UA"]), nameOverlap(pre.nameRu, r["Назва постачальника RU"])) >= REWORDED_OVERLAP;
   if (touched) {
     r[SEAL_COLUMN] = rowSeal(r);
     const post = supplierSnapshot(r, "", mtText(r["Модель"]));
@@ -564,7 +582,7 @@ export function refreshMainRow(row, offer, full, { stamp, skuInUse = () => "", c
   // режимі preserve без застосування (state "apply") — очікуваному (поточному) стану. Будь-яке інше відхилення — BLOCK, як і раніше.
   const fzSeal = preserve && fzState === "apply" ? fz.expected.seal : fz?.saved.seal;
   if (fz && mtText(r[SEAL_COLUMN]) !== fzSeal) return idle({ id, kind: "ПЕЧАТКА", fields: [SEAL_COLUMN], reason: "після оновлення печатка ≠ збереженій — змінено незв'язане поле; потрібна нова ревізія FZ" });
-  return { row: r, entries, changed: touched, identity, photos, params, rawParams, ...(preserve && fzState === "apply" ? { frozenPending: true } : {}) };
+  return { row: r, entries, changed: touched, identity, reworded, photos, params, rawParams, ...(preserve && fzState === "apply" ? { frozenPending: true } : {}) };
 }
 
 /** Характеристики та їхнє походження однакові по суті: та сама множина пар «характеристика + запис походження» (без порядку),
@@ -904,7 +922,7 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   const skuOwners = new Map();
   for (const r of mainRows) for (const k of ["Артикул постачальника", "Код товару Prom"]) { const v = mtText(r[k]).trim(); if (v && !skuOwners.has(v)) skuOwners.set(v, mtText(r["Offer ID"])); }
   const skuInUse = (sku, self) => { const o = skuOwners.get(sku); return o && o !== self ? o : ""; };
-  const mainRaw = { entries: [], changed: new Set(), identity: 0, photos: 0, params: 0, paramsHeld: 0 };
+  const mainRaw = { entries: [], changed: new Set(), identity: 0, reworded: 0, photos: 0, params: 0, paramsHeld: 0 };
   // ENG-28b: звичайне оновлення (productionConfig) — характеристики основного каталогу зберігаються (A / B), перебудова — окремий етап C.
   const charMode = config.characteristics?.main === "preserve" ? "preserve" : "rebuild";
   const refreshAll = (cat) => mainRows.map((r, i) => {
@@ -980,16 +998,21 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
     mainRows[i] = m.row;
     mainRaw.changed.add(i);
     if (m.identity) mainRaw.identity++;
+    if (m.reworded) mainRaw.reworded++;
     if (m.photos) mainRaw.photos++;
     if (m.params) mainRaw.params++;
   });
   {
     const an0 = config.policy?.anomaly || { maxNewlyMissing: 50, maxNewlyMissingRatio: 0.02 };
     const lim = Math.max(an0.maxNewlyMissing, Math.ceil(mainRows.length * an0.maxNewlyMissingRatio));
-    const photoLim = Math.max(200, Math.ceil(mainRows.length * 0.1));
-    out.stats.mainRaw = { changed: mainRaw.changed.size, identity: mainRaw.identity, photos: mainRaw.photos, params: mainRaw.params, paramsHeld: mainRaw.paramsHeld, migratedColumns: main.migrated.length, characteristics: charMode, supplierParams: out.supplierParamChanges.length, frozenPending: out.frozenPending.length };
+    const photoLim = Math.max(200, Math.ceil(mainRows.length * 0.1)), rewordLim = an0.maxReworded ?? photoLim;
+    const foreign = mainRaw.identity - mainRaw.reworded;
+    out.stats.mainRaw = { changed: mainRaw.changed.size, identity: mainRaw.identity, reworded: mainRaw.reworded, photos: mainRaw.photos, params: mainRaw.params, paramsHeld: mainRaw.paramsHeld, migratedColumns: main.migrated.length, characteristics: charMode, supplierParams: out.supplierParamChanges.length, frozenPending: out.frozenPending.length };
     // Захист від помилкового фіду: масова зміна назв / артикулів або фото — нічого не пишемо.
-    if (mainRaw.identity > lim) return stop("МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА", `назви / артикул змінились у ${mainRaw.identity} товарів основного каталогу (поріг ${lim}) — схоже на помилку у фіді; нічого не записано`, mainRaw.identity, lim);
+    // 23.12.2026: постачальник виправляє цифри в назвах сотнями (154 за день). Уточнення тієї самої назви (той самий артикул, більшість слів
+    // ті самі) рахується окремо, з порогом як у фото; інший артикул або інша назва під тим самим ID — поріг, як і був.
+    if (foreign > lim) return stop("МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА", `назви / артикул змінились у ${foreign} товарів основного каталогу (поріг ${lim}) — схоже на помилку у фіді; нічого не записано`, foreign, lim);
+    if (mainRaw.reworded > rewordLim) return stop("МАСОВА ЗМІНА ДАНИХ ПОСТАЧАЛЬНИКА", `назви уточнено в ${mainRaw.reworded} товарів основного каталогу (поріг ${rewordLim}) — схоже на помилку у фіді; нічого не записано`, mainRaw.reworded, rewordLim);
     if (mainRaw.photos > photoLim) return stop("МАСОВА ЗМІНА ФОТО", `фото змінились у ${mainRaw.photos} товарів основного каталогу (поріг ${photoLim}) — схоже на помилку у фіді; нічого не записано`, mainRaw.photos, photoLim);
   }
 
@@ -1007,6 +1030,12 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   queuePlan.forEach((x, i) => { if (queueOff || queueFrozen(i)) queuePlan[i] = { ...x, next: x.before.slice() }; });
   out.stats.outOfFeedScope = feedScope !== "full" ? mainPlan.filter((p) => p.match === OUT_OF_SCOPE).length : 0;
   const missing = mainPlan.filter((p) => p.match === MATCH.MISSING).length;
+  // Рішення власника 23.12.2026: поріг «масового зникнення» рахує лише НОВІ зникнення. Товар, який попередній запуск уже позначив
+  // «ВИДАЛЕНИЙ_У_ПОСТАЧАЛЬНИКА» або «ВІДСУТНІЙ_У_ЗНІМКУ» і якого немає в продажу, — прийняте зникнення: інакше такі товари накопичуються
+  // й блокують оновлення назавжди.
+  const knownAbsent = new Set([PRESENCE.GONE, PRESENCE.ABSENT_IN_SNAPSHOT]);
+  const missingKnown = mainPlan.filter((p, i) => p.match === MATCH.MISSING && p.before[4] !== "+" && knownAbsent.has(mtText(mainRows[i][PRESENCE_COLUMN]).trim())).length;
+  const missingNew = missing - missingKnown;
   const an = config.policy?.anomaly || { maxNewlyMissing: 50, maxNewlyMissingRatio: 0.02 };
   const limit = Math.max(an.maxNewlyMissing, Math.ceil(mainRows.length * an.maxNewlyMissingRatio));
   // ENG-28b (рішення власника 01.11): аномальне ЗНИКНЕННЯ — менший із «50» і «2 %» каталогу, при досягненні; лише товари в доведено
@@ -1018,13 +1047,13 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   out.stats.main = {
     rows: mainRows.length, match: tally(mainPlan.map((p) => p.match)), changedCells: changeEntries(stamp, SHEET.main, mainPlan).filter((e) => e[3] !== "ПОМИЛКА").length,
     supplierPriceChanged: diff("Ціна постачальника"), salePriceChanged: diff("Ціна кінцева"), availabilityChanged: diff("Наявність"),
-    becameAvailable, becameUnavailable, quantityChanged: diff("Кількість постачальника"), missingInFeed: missing,
+    becameAvailable, becameUnavailable, quantityChanged: diff("Кількість постачальника"), missingInFeed: missing, missingKnown,
     // ENG-29: скільки товарів змінено цим запуском (ціни / наявність / кількість або дані постачальника в рядку) — для підсумку власнику.
     // «Оновлено» (час успішного оновлення) змінюється в кожному рядку щоразу — це не зміна товару; не рахується.
     changedProducts: new Set([...mainPlan.map((p, i) => (p.before.some((v, j) => LIVE_COLUMNS[j] !== "Оновлено" && mtText(v) !== mtText(p.next[j])) ? i : -1)).filter((i) => i >= 0), ...mainRaw.changed]).size,
   };
   // Захист від пошкодженого/помилкового фіду: масове зникнення або масова зміна наявності — нічого не пишемо.
-  if (missing > 0 && missing >= missingLimit) return stop("МАСОВЕ ЗНИКНЕННЯ", `зникло ${missing} товарів основного каталогу (поріг ${missingLimit}) — схоже на збій постачальника; нічого не записано`, missing, missingLimit);
+  if (missingNew > 0 && missingNew >= missingLimit) return stop("МАСОВЕ ЗНИКНЕННЯ", `зникло ${missingNew} товарів основного каталогу (поріг ${missingLimit}) — схоже на збій постачальника; нічого не записано`, missingNew, missingLimit);
   if (becameUnavailable > limit) return stop("МАСОВА ЗМІНА НАЯВНОСТІ", `«немає в наявності» стало ${becameUnavailable} товарів (поріг ${limit}) — схоже на помилку у фіді постачальника; нічого не записано`, becameUnavailable, limit);
   if (becameAvailable > limit) return stop("МАСОВА ЗМІНА НАЯВНОСТІ", `«в наявності» стало ${becameAvailable} товарів (поріг ${limit}) — схоже на помилку у фіді постачальника; нічого не записано`, becameAvailable, limit);
 

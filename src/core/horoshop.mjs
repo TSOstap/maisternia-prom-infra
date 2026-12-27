@@ -29,8 +29,10 @@ export const HOROSHOP_MIN_ROWS = 4000;
 
 /** Нормалізація артикула ЛИШЕ для порівняння (самі артикули ніде не змінюються — RULES 0.7). */
 export const normArticle = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toUpperCase();
-const num = (v) => { const n = Number(String(v ?? "").replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; };
-const availOf = (v) => { const s = String(v ?? "").trim().toLowerCase(); if (s === "в наявності" || s === "в наличии") return true; if (s === "немає в наявності" || s === "нет в наличии") return false; return null; };
+/** Ціна з Excel / API: додатне число, 2 знаки; інакше null. Експорт — для списку з Хорошоп API (horoshop-api.mjs). */
+export const num = (v) => { const n = Number(String(v ?? "").replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; };
+/** Наявність Excel / API: «В наявності» → true, «Немає в наявності» → false, інше → null. */
+export const availOf = (v) => { const s = String(v ?? "").trim().toLowerCase(); if (s === "в наявності" || s === "в наличии") return true; if (s === "немає в наявності" || s === "нет в наличии") return false; return null; };
 
 /** Рядки readXlsxColumns(…, EXCEL_COLUMN_LIST) → { rows: [{ a, d, p, dr, o, av }], count } (короткі ключі — менший запис у сховищі). */
 const OPTIONAL = new Set([EXCEL_COLUMNS.qty, EXCEL_COLUMNS.name, EXCEL_COLUMNS.brand]);

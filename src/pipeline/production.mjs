@@ -27,13 +27,34 @@ import { runArchiveMoves, markPublished } from "./archive-run.mjs";
 import { supportsFencing } from "../publish/feed-fence.mjs";
 import { declareRecovery } from "./recovery.mjs";
 
+/** Рішення власника 17.12.2026: «став всі товари за нашим правилом… мінус 5-6 грн від ррц» (ProSale «Звичайний» — націнка лишається).
+ *  Надбавка в робочому шляху −5 (кінцева на 5–8,99 грн нижче РРЦ через округлення вниз, крок 4 грн). config/default.json лишається
+ *  еталоном LIVE (+5) для паритету й тестових даних; фід приймає ціни за +5, доки «Ціни» не перерахували рядок (yml.mjs expectedPrices). */
+export const PRODUCTION_PRICE_EXTRA = -5;
+
+/** Рішення власника 23.12.2026: товари з РРЦ до 1000 грн (спершу — до 500, увечері додано 500–1000: «подумай як краще… нижче ррц не бери») —
+ *  без «−5», ціна не нижча за РРЦ і з мінімальним заробітком з одиниці (pricing.mjs cheapFinal). Рішення власника 24.12.2026: для РРЦ
+ *  1000–1499,99 «РРЦ − 5» лишається, але заробіток — теж не менший за норму (30 грн). delivery — внесок продавця в «Дешеву доставку»
+ *  Prom, profit — норма заробітку; обидві таблиці — [від якої ціни, грн]. */
+export const PRODUCTION_CHEAP_RULE = Object.freeze({
+  below: 1500,        // правило діє для РРЦ до …
+  notBelowRrp: 1000,  // … до цієї РРЦ ціна не нижча за РРЦ; далі відлік від РРЦ − 5
+  purchase: 0.97,     // власник купує за дроп − 3 %
+  dropShare: 0.9,     // дропу немає — оцінка 90 % РРЦ
+  unknownRate: 10,    // категорії немає у файлі ставок — обережна оцінка комісії, %
+  maxRaise: 2,
+  delivery: Object.freeze([[700, 30], [200, 10]]),
+  profit: Object.freeze([[300, 30], [200, 20], [100, 15], [0, 10]]),
+});
+
 export function productionConfig(config) {
   if (config?.ownerPriority?.enabled === false) throw new Error("Старий режим глобального паспорта вимкнено рішенням власника 29.10: пріоритет власника (ownerPriority) обов'язковий");
   // ENG-17 (Hermes I07): перемикання маніфестів у робочому шляху — лише під орендою координатора W2 (w2.required).
   // ENG-28b (рішення власника 01.11): у робочих точках характеристики основного каталогу лише зберігаються («preserve»); перебудова за
   // схемою / з описів — окремий майбутній етап C, у робочому шляху недоступна (не перевизначається конфігом).
   return { ...config, ownerPriority: { ...(config?.ownerPriority || {}), enabled: true }, controls: { ...(config?.controls || {}), required: true }, w2: { ...(config?.w2 || {}), required: true },
-    characteristics: { ...(config?.characteristics || {}), main: "preserve" } };
+    characteristics: { ...(config?.characteristics || {}), main: "preserve" },
+    ...(config?.pricing ? { pricing: { ...config.pricing, extra: PRODUCTION_PRICE_EXTRA, cheap: PRODUCTION_CHEAP_RULE } } : {}) };
 }
 
 /** Аркуші, з яких CC будує стан (контрольна точка — у сховищі W2). */

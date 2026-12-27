@@ -126,12 +126,12 @@ async function feedWorld() {
 test("E7: під час відновлення (стан у дзеркалі) — публікатор нічого не публікує (RECOVERY_PENDING), відкат відхилено; після NORMAL — звичайна публікація", async () => {
   const x = await feedWorld();
   assert.equal((await runUpdate(x.ctx())).feeds[0].state, "PUBLISHED");
-  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 1) + b));
+  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 10) + b) /* 17.12: робоча надбавка −5, округлення вниз з кроком 4 грн — +1 до РРЦ може не змінити ціну */);
   x.clock.now += 120_000;
   assert.equal((await runUpdate(x.ctx())).feeds[0].state, "PUBLISHED");
   const d = await declareRecovery({ feedStore: x.store, type: "UNKNOWN", reason: "тест E7" });
   const m0 = await x.store.getJson(manifestKey("main"));
-  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 7) + b));
+  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 20) + b) /* 17.12: різниця з попереднім кроком ≥ 10 грн (крок ціни 4 грн) */);
   x.clock.now += 120_000;
   const r = await runUpdate(x.ctx());
   assert.equal(r.feeds[0].state, "RECOVERY_PENDING", JSON.stringify(r.feeds[0]).slice(0, 300));

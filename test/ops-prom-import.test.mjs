@@ -34,8 +34,8 @@ const M = 60_000;
 
 test("автоімпорт: тіло запиту — точно модель ImportProductURL (лише ціна, наявність, знижка; відсутні — без змін; без примусового оновлення)", () => {
   assert.deepEqual(PI.importBody(FEED_URL), { url: FEED_URL, force_update: false, only_available: false, mark_missing_product_as: "none", updated_fields: ["price", "presence", "discount"] });
-  assert.equal(PI.PROM_IMPORT.minGapMinutes, 120);
-  assert.equal(PI.PROM_IMPORT.maxPerDay, 6);
+  assert.equal(PI.PROM_IMPORT.minGapMinutes, 90);
+  assert.equal(PI.PROM_IMPORT.maxPerDay, 8);
 });
 
 test("автоімпорт: готовність — без токена / чужа адреса фіду → ні; наш YML і токен → так", () => {
@@ -55,9 +55,10 @@ test("автоімпорт: рішення — вимкнено / немає ф�
   assert.equal(d({ ...base, importedChangedAt: now - 10 * M }).result, "NO_CHANGES");
   assert.equal(d(base, { busy: "виконується «Оновити з Хорошопу»" }).result, "BUSY");
   assert.equal(d({ ...base, retryAt: now + M }).result, "PAUSE");
-  assert.equal(d({ ...base, lastAt: now - 119 * M }).result, "GAP");
-  assert.equal(d({ ...base, lastAt: now - 121 * M }).result, "START");
-  assert.equal(d({ ...base, day: PI.kyivDay(now), count: 6 }).result, "LIMIT");
+  assert.equal(d({ ...base, lastAt: now - 89 * M }).result, "GAP");
+  assert.equal(d({ ...base, lastAt: now - 91 * M }).result, "START");
+  assert.equal(d({ ...base, day: PI.kyivDay(now), count: 8 }).result, "LIMIT");
+  assert.equal(d({ ...base, day: PI.kyivDay(now), count: 7 }).result, "START", "15.12: межа 8 на добу");
   const ok = d({ ...base, day: "2026-11-17", count: 6 });
   assert.equal(ok.result, "START"); assert.equal(ok.count, 0, "нова доба — лічильник з нуля");
   // Київська доба: 22:30 UTC 18.11 — уже 19.11 у Києві (UTC+2).
@@ -266,10 +267,10 @@ test("автоімпорт: FAIL (29.11 — Prom отримав обрізани
   const now = Date.parse("2026-11-29T11:00:00Z");
   const base = { on: true, importedChangedAt: 0, lastAt: now - 10 * M };
   const d = (st) => PI.decidePromImport({ st, changedAt: now - 20 * M, now });
-  assert.equal(d(base).result, "GAP", "без помилки — 2-годинна пауза, як і була");
+  assert.equal(d(base).result, "GAP", "без помилки — пауза 90 хв, як і була");
   const r = d({ ...base, retryAfterFail: true });
   assert.equal(r.result, "START"); assert.equal(r.afterFail, true);
-  assert.equal(d({ ...base, retryAfterFail: true, day: PI.kyivDay(now), count: 6 }).result, "LIMIT", "межа 6 на добу діє і для повтору");
+  assert.equal(d({ ...base, retryAfterFail: true, day: PI.kyivDay(now), count: 8 }).result, "LIMIT", "межа 8 на добу діє і для повтору");
   assert.equal(d({ ...base, retryAfterFail: true, retryAt: now + M }).result, "PAUSE", "пауза після помилки запуску діє і для повтору");
 });
 

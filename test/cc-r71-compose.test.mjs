@@ -106,7 +106,7 @@ test("P4 (нова публікація, справжній CC через роб
   assert.ok(["COMMITTED", "PENDING"].includes((await x.cc(h.later(0))).state));
   const f = await feedWorld(h, x);
   assert.equal((await h.runUpdate(f.ctx(h.NOW))).feeds[0].state, "PUBLISHED");
-  await fsp.writeFile(f.supplier, x.w.xml.replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 1) + b));
+  await fsp.writeFile(f.supplier, x.w.xml.replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 10) + b) /* 17.12: робоча надбавка −5, округлення вниз з кроком 4 грн — +1 до РРЦ може не змінити ціну */);
   const DEL = `ВИДАЛИТИ ТОВАР ${ID}`;
   h.setCells(x.w, ID, { [h.SALE_DECISION]: DEL });
   await x.cc(h.later(1)); // запит коду

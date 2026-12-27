@@ -94,3 +94,25 @@ test("2027: «Економ» 2027 дешевший за нинішній «Зв�
   assert.ok(jan < now, `${jan} < ${now}`);
   assert.ok(jan > 5000);
 });
+
+// Рішення власника 27.12.2026 («готуй, але поки не впроваджуй»): правило дешевих товарів (РРЦ до 1500) рахує норму заробітку за комісією 2027 року.
+test("правило до 1500 грн: без прапорця — стара ставка, з прапорцем — комісія 2027 і заробіток не менший за норму", async () => {
+  const { rowPrices } = await import("../src/core/pricing.mjs");
+  const { productionConfig, PRODUCTION_CHEAP_RULE: C } = await import("../src/pipeline/production.mjs");
+  const CFG = (await import("../config/default.json", { with: { type: "json" } })).default;
+  const R27 = (await import("../config/prosale-rates-2027.json", { with: { type: "json" } })).default.categories;
+  const { economRate, prosaleCommission2027 } = await import("../src/core/prosale.mjs");
+  const old = productionConfig(CFG).pricing, next = productionConfig({ ...CFG, pricing: { ...CFG.pricing, prosaleRules: "2027" } }).pricing;
+  const cat = "14200386", row = { "Offer ID": "1", "Категорія Prom ID": cat }, floor = (t, p) => t.find(([m]) => p >= m)?.[1] ?? 0;
+  assert.equal(economRate(row, old), R27[cat].oldEcon);
+  assert.ok(Math.abs(economRate(row, next) - 0.75 * R27[cat].single) < 1e-9);
+  assert.equal(economRate({ "Категорія Prom ID": "14400502" }, next), 0, "за перехід");
+  assert.equal(economRate({ "Категорія Prom ID": "999999999" }, next), null);
+  for (const [rrp, drop] of [[120, 100], [335, 301.5], [690, 621], [990, 891], [1264, 1137.6], [1499, 1349]]) {
+    const a = rowPrices(row, rrp, true, old, null, drop).final, b = rowPrices(row, rrp, true, next, null, drop).final;
+    assert.ok(b >= a, `${rrp}: ${a} → ${b}`);
+    assert.ok(b - prosaleCommission2027(b, R27[cat], 0.75) - 0.97 * drop - floor(C.delivery, b) >= floor(C.profit, b) - 1e-6, `${rrp}: норма заробітку`);
+    assert.equal(rowPrices({ ...row, "Тариф ProSale": "Звичайний" }, rrp, true, next, { rules: "2027", factor: 0.75, single: 14.6, threshold: 20000, rate: 7.3 }, drop).final, b);
+  }
+  assert.equal(rowPrices({ ...row, "Ціна власника": "335" }, 300, true, next, null, 200).final, rowPrices({ ...row, "Ціна власника": "335" }, 300, true, old, null, 200).final, "ціна власника не міняється");
+});

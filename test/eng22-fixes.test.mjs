@@ -95,7 +95,7 @@ test("F07 / відкат: сховище без оголошеного CAS, бе
   const x = await feedWorld();
   assert.equal((await runUpdate(x.ctx())).feeds[0].state, "PUBLISHED");
   await x.bumpPrice([]);
-  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 1) + b));
+  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 10) + b) /* 17.12: робоча надбавка −5, округлення вниз з кроком 4 грн — +1 до РРЦ може не змінити ціну */);
   x.clock.now += 120_000;
   assert.equal((await runUpdate(x.ctx())).feeds[0].state, "PUBLISHED");
   const m0 = noFence(await x.store.getJson(KEY));

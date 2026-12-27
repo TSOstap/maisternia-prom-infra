@@ -135,7 +135,7 @@ test("B / два публікатори: старий (затриманий PUT)
   let clock = x.T0;
   const coordinator = createCommitter({ store: new MemoryStore(), now: () => clock, ttlMs: 60_000, settleMs: 0 });
   assert.equal((await runUpdate(x.ctx(x.T0, { coordinator }))).feeds[0].state, "PUBLISHED");
-  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 1) + b));
+  await fsp.writeFile(path.join(x.dir, "supplier.xml"), x.s.supplierXml().replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 10) + b) /* 17.12: робоча надбавка −5, округлення вниз з кроком 4 грн — +1 до РРЦ може не змінити ціну */);
   const raw = x.store.putJson.bind(x.store);
   let fired = false, newer = null;
   x.store.putJson = async (k, v, o) => {

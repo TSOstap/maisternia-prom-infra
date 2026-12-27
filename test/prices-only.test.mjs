@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { generateSynthetic } from "../src/synth/generator.mjs";
 import { readSheet, LIVE_COLUMNS } from "../src/core/sync-plan.mjs";
 import { mtText } from "../src/core/text.mjs";
-import { planPrices } from "../src/core/prices-only.mjs";
+import { planPrices, kitChanged } from "../src/core/prices-only.mjs";
 import { parseSupplierText } from "../src/core/supplier-feed.mjs";
 import { updatePrices } from "../src/pipeline/prices-run.mjs";
 import { MemorySheets } from "../src/pipeline/sheets-writer.mjs";
@@ -16,6 +16,7 @@ import { RUN_PLAN_KEY } from "../src/pipeline/run-plan.mjs";
 import { perturb } from "../src/verify/supplier-shadow.mjs";
 import { productionConfig } from "../src/pipeline/production.mjs";
 import { PRESENCE_COLUMN } from "../src/core/supplier-presence.mjs";
+import { ownerSummary } from "../src/pipeline/ops-summary.mjs";
 import baseConfig from "../config/default.json" with { type: "json" };
 
 const NOW = Date.parse("2026-11-03T08:00:00Z");
@@ -91,6 +92,71 @@ test("16.11: ціна постачальника змінилась більш �
   assert.equal(plan.stats.bigPriceChanges, 1);
   assert.deepEqual(plan.stats.bigPriceList, [{ id: oid, from: was, to: nu }]);
   assert.deepEqual(plan.changed.map((i) => mtText(plan.rows[i]["Offer ID"])), [oid], "рядок записується");
+});
+
+// Рішення власника 24.12.2026: «поміняй так щоб ціни і наявність знову підтягувались» — постачальник уточнив 172 назви, і «Ціни» ці товари пропускали.
+test("24.12: постачальник уточнив назву (ID і артикул ті самі) — ціна й наявність оновлюються, назва в таблиці лишається; інша назва чи артикул — без змін", async () => {
+  const w = world();
+  await prices(w, 0);
+  const before = rows(w), sid = (i) => mtText(before[i]["ID постачальника"]), oid = (i) => mtText(before[i]["Offer ID"]);
+  const cost = (i) => Number(before[i]["Ціна постачальника"]), ua = (i) => mtText(before[i]["Назва постачальника UA"]), ru = (i) => mtText(before[i]["Назва постачальника RU"]);
+  const tag = (xml, i, k, v) => perturb.tag(xml, sid(i), k, v);
+  assert.ok([1, 2, 3, 4, 5].every((i) => mtText(before[i]["Артикул постачальника"]).trim()), "у синтетиці є артикули");
+  let xml = tag(tag(w.xml, 1, "name_ua", ua(1) + " уточнено"), 1, "price", String(cost(1) + 100));           // уточнено лише назву UA
+  xml = tag(tag(xml, 2, "name_ua", ua(2) + " нова"), 2, "name", ru(2) + " новая");                             // обидві назви + наявність
+  xml = xml.replace(new RegExp(`(<offer\\b[^>]*\\bid="${sid(2)}"[^>]*\\bavailable=")(true|false)`), (_, p, v) => p + (v === "true" ? "false" : "true"));
+  xml = tag(tag(xml, 3, "name_ua", "Зовсім інший товар"), 3, "price", String(cost(3) + 50));                   // інша назва
+  xml = tag(tag(tag(xml, 4, "name_ua", ua(4) + " уточнено"), 4, "vendorCode", "INSHYI-1"), 4, "price", String(cost(4) + 50)); // інший артикул
+  xml = tag(tag(xml, 5, "name_ua", ua(5) + " 2 АКБ"), 5, "price", String(cost(5) + 70));                      // у назві з'явилась комплектація — у список «перевірте картки»
+  const r = await prices(w, 5, { xml });
+  assert.equal(r.state, "PRICES_UPDATED", JSON.stringify(r).slice(0, 400));
+  const after = rows(w), get = (i, k) => after[i][k];
+  assert.equal(Number(get(1, "Ціна постачальника")), cost(1) + 100);
+  assert.notEqual(get(2, "Наявність"), before[2]["Наявність"]);
+  assert.equal(Number(get(3, "Ціна постачальника")), cost(3), "зовсім інша назва — ціна не змінюється");
+  assert.equal(Number(get(4, "Ціна постачальника")), cost(4), "інший артикул — ціна не змінюється");
+  assert.equal(Number(get(5, "Ціна постачальника")), cost(5) + 70);
+  for (const i of [1, 2, 3, 4, 5]) assert.deepEqual(nonLive(after[i]), nonLive(before[i]), "назви й решта полів — без змін");
+  assert.equal(get(1, "Стан синхронізації"), "ЗІСТАВЛЕНО");
+  assert.deepEqual([r.stats.reworded, r.stats.rewordedIds.slice().sort()], [3, [oid(1), oid(2), oid(5)].sort()]);
+  assert.deepEqual([r.stats.rewordedKit, r.stats.rewordedKitCount], [[oid(5)], 1], "лише там, де змінилась комплектація");
+  assert.deepEqual(r.stats.skipped.mismatch, { "ЗМІНА_ІДЕНТИЧНОСТІ_АБО_КОМПЛЕКТУ": 1, "КОНФЛІКТ_АРТИКУЛА": 1 });
+  assert.equal((await prices(w, 6, { xml })).state, "NO_CHANGES", "повтор — без змін");
+  // без артикула «той самий товар» не доведено — як раніше
+  const h = w.sheets.book[MAIN][0].map(mtText), noSku = structuredClone(w.sheets.book[MAIN]);
+  noSku[2][h.indexOf("Артикул постачальника")] = "";
+  const offers = new Map((await parseSupplierText(xml, { maximumChars: 1e8, identityFields: true })).offers);
+  offers.set(sid(1), { ...offers.get(sid(1)), sku: "", url: before[1]["URL постачальника"], price: cost(1) + 500 });
+  const p = planPrices({ values: noSku, offers, stamp: "s", pricing: cfg().pricing });
+  assert.ok(!p.stats.rewordedIds.includes(oid(1)));
+  assert.equal(p.stats.skipped.mismatch["ЗМІНА_ІДЕНТИЧНОСТІ_АБО_КОМПЛЕКТУ"], 2);
+});
+
+test("24.12: що вважається зміною комплектації (ємність у будь-якому записі, кількість, «з'явилось / зникло»)", () => {
+  for (const [a, b] of [["Набір DeWALT DCK2060L2T-SFGR: 2 акб 18В 4А/г", "Набір DeWALT DCK2060L2T-SFGR: 2 акб 18В 2А/г"], ["Акумулятор DCBP518H2 : 18V 5.0 Аh", "Акумулятор DCBP518H2 : 2 шт, 18V 5.0 Аh"],
+    ["Зарядний пристрій DeWALT DCB115P2", "Зарядний пристрій DeWALT DCB115P2 + 2 акумулятори 18В 5Аг"], ["Дриль без АКБ та ЗП", "Дриль"], ["Пила 2,5 А·год", "Пила 2 А·год"]]) assert.ok(kitChanged(a, b), a + " → " + b);
+  for (const [a, b] of [["АКБ 18В 5 А·год", "АКБ 18В 5.0Аг"], ["Акумулятор 4000 мАг", "Акумулятор 4 А·год"], ["Пила ланцюгова GP-LC 36/35, 2x4,0Ah", "Пила ланцюгова GE-LC 36/35, 2x4,0Ah"], ["Насос 550 Вт", "Насос 750 Вт"]]) assert.ok(!kitChanged(a, b), a + " → " + b);
+});
+
+test("24.12: у назві змінилась комплектація — ціна оновлюється, товар у списку «перевірте картки»; підсумок простими словами", async () => {
+  const w = world();
+  await prices(w, 0);
+  const v = w.sheets.book[MAIN], h = v[0].map(mtText), long = "Акумуляторна кутова шліфмашина Тест TT 125 18 В диск 125 мм регулювання обертів кейс";
+  const old = [long + " (без АКБ)", long + " (без АКБ та ЗП)"], next = [long + " (2 АКБ 4 Ач)", long + " (2 АКБ 4 Ач та ЗП)"];
+  v[2][h.indexOf("Назва постачальника UA")] = old[0]; v[2][h.indexOf("Назва постачальника RU")] = old[1];
+  const row = rows(w)[1], id = mtText(row["Offer ID"]), sid = mtText(row["ID постачальника"]);
+  const offers = new Map((await parseSupplierText(w.xml, { maximumChars: 1e8, identityFields: true })).offers);
+  offers.set(sid, { ...offers.get(sid), nameUa: next[0], nameRu: next[1], price: Number(row["Ціна постачальника"]) + 900 });
+  const p = planPrices({ values: v, offers, stamp: "s", pricing: cfg().pricing });
+  assert.deepEqual([p.stats.rewordedIds, p.stats.rewordedKit], [[id], [id]]);
+  assert.deepEqual(p.changed.map((i) => mtText(p.rows[i]["Offer ID"])), [id]);
+  assert.equal(p.rows[1]["Назва постачальника UA"], old[0], "у плані — назва з таблиці");
+  const s = ownerSummary("prices", { result: { state: "PRICES_UPDATED", stats: p.stats } });
+  assert.match(JSON.stringify(s), /уточнив назву \(артикул той самий\): 1 .*змінилась комплектація у 1 — перевірте картки: /);
+  assert.ok(JSON.stringify(s).includes(id));
+  // видалений товар із уточненою назвою — не рахується й не змінюється
+  const q = planPrices({ values: v, offers, stamp: "s", pricing: cfg().pricing, removed: new Set([id]) });
+  assert.deepEqual([q.stats.reworded, q.changed.length, q.stats.skipped.removed], [0, 0, 1]);
 });
 
 for (const narrow of [false, true]) test(`«Ціни й наявність»${narrow ? " (вузьке читання колонок)" : ""}: лише змінені рядки й лише 8 колонок LIVE; назви / артикул змінені, відсутні, видалені (CC), «видалений у постачальника» — не чіпаються; «Журнал» — події з ID; повтор — без змін`, async () => {

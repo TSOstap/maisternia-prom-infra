@@ -43,7 +43,7 @@ import { updatePrices } from "../src/pipeline/prices-run.mjs";
 import { applyOwnerEdits } from "../src/pipeline/owner-edits.mjs";
 import { addProsaleColumns, applyProsaleTariffs } from "../src/pipeline/prosale-columns.mjs";
 import { unfreezeIds, refreezeIds } from "../src/pipeline/unfreeze.mjs";
-import { refreshHoroshopExcel, loadHoroshopCompact } from "../src/pipeline/horoshop-source.mjs";
+import { refreshHoroshop, refreshHoroshopApi, loadHoroshopCompact } from "../src/pipeline/horoshop-source.mjs";
 import { addPriceRuleColumns } from "../src/pipeline/price-rule-columns.mjs";
 import { addWarningHighlight } from "../src/pipeline/row-highlight.mjs";
 import { addQueueHighlight } from "../src/pipeline/queue-highlight.mjs";
@@ -106,6 +106,8 @@ for (const k of ["MM_SHEET_ID", "MM_TEST_SHEET_ID", "GOOGLE_OAUTH_ACCESS_TOKEN",
 const addUrlSecrets = (raw) => { addSecret(raw); try { const u = new URL(raw); addSecret(u.search.slice(1)); addSecret(u.host + u.pathname + u.search); for (const [, v] of u.searchParams) { addSecret(v); addSecret(encodeURIComponent(v)); } } catch { /* */ } };
 if (process.env.MM_SUPPLIER_FEED_URL) addUrlSecrets(process.env.MM_SUPPLIER_FEED_URL);
 if (process.env.MM_HOROSHOP_EXCEL_URL) addUrlSecrets(process.env.MM_HOROSHOP_EXCEL_URL);
+// 15.12: облікові дані Хорошоп API — у вивід не потрапляють (коротші за 6 символів не маскуємо, щоб не ламати числа у звіті).
+for (const k of ["MM_HOROSHOP_LOGIN", "MM_HOROSHOP_PASSWORD"]) if (String(process.env[k] || "").length >= 6) addSecret(process.env[k]);
 if (process.env.MM_WATCH_URL) addUrlSecrets(process.env.MM_WATCH_URL);
 
 // ---------- «Сторож новинок» (Worker) ----------
@@ -373,7 +375,12 @@ try {
     // Гібрид (рішення власника 16.11): РРЦ, наявність і дроп — зі списку «Excel (розширений)» Хорошопу у сховищі W2 (той самий, що читає
     // Cloudflare). --horoshop-refresh (операція «Оновити з Хорошопу»): спершу завантажити Excel і оновити список.
     const th = Date.now();
-    if (process.argv.includes("--horoshop-refresh")) report.horoshopRefresh = await refreshHoroshopExcel({ url: source === "api" ? process.env.MM_HOROSHOP_EXCEL_URL || "" : "", store: w2Store, now: NOW, ...(arg("horoshop-file") ? { fetchImpl: async () => new Response(fs.readFileSync(arg("horoshop-file")), { headers: { "last-modified": new Date(NOW).toUTCString() } }) } : {}) });
+    // 15.12.2026: спершу Хорошоп API (секрети MM_HOROSHOP_DOMAIN / LOGIN / PASSWORD), збій → Excel, як раніше (refreshHoroshop).
+    const hsApi = source === "api" && !arg("horoshop-file") ? { domain: process.env.MM_HOROSHOP_DOMAIN || "", login: process.env.MM_HOROSHOP_LOGIN || "", password: process.env.MM_HOROSHOP_PASSWORD || "" } : null;
+    if (process.argv.includes("--horoshop-refresh")) report.horoshopRefresh = await refreshHoroshop({ api: hsApi, url: source === "api" ? process.env.MM_HOROSHOP_EXCEL_URL || "" : "", store: w2Store, now: NOW, ...(arg("horoshop-file") ? { fetchImpl: async () => new Response(fs.readFileSync(arg("horoshop-file")), { headers: { "last-modified": new Date(NOW).toUTCString() } }) } : {}) });
+    // 15.12.2026: і звичайні «Ціни» (розклад сервера) беруть свіжий список з API, якщо задано облікові дані. Збій API — «Ціни» йдуть
+    // за збереженим списком, як раніше (без завантаження Excel — це робить лише «Оновити з Хорошопу»).
+    else if (hsApi?.domain && hsApi.login && hsApi.password) report.horoshopRefresh = await refreshHoroshopApi({ ...hsApi, store: w2Store, now: NOW });
     const horoshop = await loadHoroshopCompact(w2Store);
     report.metrics.horoshopFetchMs = Date.now() - th;
     const session = await new WriteGateway({ sheets, read: readBook, store: w2Store }).open({ writer: "sync" });

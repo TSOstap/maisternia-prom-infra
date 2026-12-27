@@ -45,7 +45,7 @@ async function world(L) {
   const DEL = `ВИДАЛИТИ ТОВАР ${ID}`;
   const prepareDelete = async () => { h.setCells(w, ID, { [L.SALE]: DEL }); assert.ok(["COMMITTED", "PENDING"].includes((await cc()).state)); h.setCells(w, ID, { [L.SALE]: `${DEL} ${h.codeOf(w, ID, DEL)}` }); };
   const publish = () => L.update.runUpdate(ctx);
-  const bump = () => fsp.writeFile(supplier, w.xml.replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 1) + b));
+  const bump = () => fsp.writeFile(supplier, w.xml.replace(/(<price>)([\d.]+)(<\/price>)/, (_, a, p, b) => a + String(Number(p) + 10) + b) /* 17.12: робоча надбавка −5, округлення вниз з кроком 4 грн — +1 до РРЦ може не змінити ціну */);
   const served = async () => {
     const out = {};
     for (const method of ["GET", "HEAD"]) {

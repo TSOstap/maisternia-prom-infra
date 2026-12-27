@@ -2,7 +2,7 @@
  *  Final = round2(ціна постачальника + extra); Base = round2(round(Final × (1 + markup) / rounding) × rounding).
  *  Знижка «20%» і наявність «+» — лише для available=true. */
 import { mtText } from "./text.mjs";
-import { prosaleFinal } from "./prosale.mjs";
+import { economRate, isRules2027, modeFactor2027, prosaleCommission, prosaleFinal } from "./prosale.mjs";
 
 export const DEFAULT_PRICING = Object.freeze({ extra: 5, markup: 0.25, discount: 20, rounding: 0.01 });
 
@@ -18,6 +18,9 @@ export function mtMoney(v) {
  *     — «Ціни» записують поточну РРЦ). РРЦ змінилась — «Ціни» очищують обидві клітинки, далі стандартна ціна.
  *   Обидві заповнені — діє «Ціна власника». Ціна нижча за дроп (закупівлю) — не діє (захист від помилки в клітинці). Невалідне — не діє. */
 export const OWNER_PRICE_COLUMN = "Ціна власника";
+/** Рішення власника 23.12.2026: товари, де «Ціна власника» діє й нижче дропу (свідомо, постійно). Лише точні Offer ID; для решти захист
+ *  «нижче дропу» без змін. 2979454877 — Bosch Truvo 0603681201, 1700 для покупця. */
+export const OWNER_PRICE_BELOW_DROP_OK = new Set(["2979454877"]);
 export function ownerCost(row) {
   const t = mtText(row?.[OWNER_PRICE_COLUMN]).replace(/[\s ₴]|грн\.?/gi, "").replace(",", ".");
   if (!t) return null;
@@ -47,7 +50,7 @@ export function effectiveCost(row, rrp, drop = null) {
   const belowDrop = (v) => Number.isFinite(drop) && drop > 0 && v < drop - 1e-9;
   const own = ownerCost(row);
   if (own != null) {
-    if (belowDrop(own)) notes.push(`«Ціна власника» ${own} нижча за дроп ${drop} — не діє`);
+    if (belowDrop(own) && !OWNER_PRICE_BELOW_DROP_OK.has(mtText(row?.["Offer ID"]).trim())) notes.push(`«Ціна власника» ${own} нижча за дроп ${drop} — не діє`);
     else return { cost: own, kind: "owner", notes, anchor: null };
   }
   const manual = cellNumber(row?.[MANUAL_PRICE_COLUMN]);
@@ -76,7 +79,9 @@ function fromFinal0(final0, available, pricing, prosale) {
   if (pricing.whole === true) {
     const step = wholeStep(pricing.discount), keep = 1 - pricing.discount / 100;
     base = Math.floor((raw * (1 + pricing.markup)) / step + 1e-7) * step;
-    if (mtMoney(base * keep) + 1e-9 < final0 - pricing.extra) base += step; // захист «не нижче РРЦ» (за чинних +5 не спрацьовує)
+    // захист «не нижче ефективної РРЦ» — лише для надбавки ≥ 0. Рішення власника 17.12.2026: надбавка −5 (ціна навмисно на 5 грн
+    // нижче РРЦ, далі округлення вниз до 3,99 грн; націнка ProSale зверху лишається) — тоді захист не діє.
+    if (pricing.extra >= 0 && mtMoney(base * keep) + 1e-9 < final0 - pricing.extra) base += step;
     final = mtMoney(base * keep);
   }
   return {
@@ -85,6 +90,36 @@ function fromFinal0(final0, available, pricing, prosale) {
     discount: available ? pricing.discount + "%" : "",
     availability: available ? "+" : "-",
   };
+}
+
+/** Крок «Ціни кінцевої» без копійок: знижка 20 % → 4 грн. */
+export const finalStep = (pricing) => mtMoney(wholeStep(pricing.discount) * (1 - pricing.discount / 100));
+
+/** Рішення власника 23.12.2026: «для дешевих товарів менше 500 грн не застосовуй правило -5-6 грн від ррц, наоборот трішки підніми», «не нижче
+ *  ррц і щоб був хоч заробіток норм» (замовлення 449363826: товар за 184 грн лишив близько 5 грн); того ж вечора — і для РРЦ 500–999,99.
+ *  Діє лише там, де задано pricing.cheap (робочий шлях — src/pipeline/production.mjs), РРЦ постачальника < cheap.below і немає чинної
+ *  «Ціни власника» / «Ціни вручну».
+ *  Ціна для покупця — найменша з кроком 4 грн, яка не нижча за РРЦ і лишає заробіток не менше норми:
+ *  ціна − комісія Prom (rate, % на «Економі», × множник тарифу k) − дроп × purchase − внесок у «Дешеву доставку».
+ *  Дропу немає — оцінка dropShare × РРЦ. Не вище maxRaise × РРЦ — захист від помилкового дропу.
+ *  Рішення власника 24.12.2026 («4. Так»): для РРЦ від cheap.notBelowRrp (1000) до cheap.below (1500) звичайна ціна РРЦ − 5 лишається
+ *  скрізь, де заробіток уже не менший за норму; де менший — ціна піднімається з тим самим кроком, доки норма не набереться. */
+export function cheapFinal(rrp, drop, rate, pricing, k = 1) {
+  const c = pricing.cheap, step = finalStep(pricing);
+  const from = (table, p) => table.find(([min]) => p >= min)?.[1] ?? 0; // таблиці — від більшої ціни до меншої
+  const buy = c.purchase * (Number.isFinite(drop) && drop > 0 ? drop : rrp * c.dropShare);
+  const enough = (p) => p - prosaleCommission(p, rate, k) - buy - from(c.delivery, p) >= from(c.profit, p) - 1e-9;
+  let p = cheapFloor(rrp, rate, pricing, k);
+  while (!enough(p) && p + step <= rrp * c.maxRaise) p += step;
+  return mtMoney(p);
+}
+
+/** Найнижча ціна правила pricing.cheap: до cheap.notBelowRrp — РРЦ, округлена вгору до кроку; далі — звичайна ціна (РРЦ − 5, а на
+ *  дорожчому тарифі ProSale — з його націнкою). */
+export function cheapFloor(rrp, rate, pricing, k = 1) {
+  const step = finalStep(pricing);
+  if (rrp < (pricing.cheap.notBelowRrp ?? Infinity)) return mtMoney(Math.ceil(rrp / step - 1e-9) * step);
+  return fromFinal0(mtMoney(rrp + pricing.extra), true, pricing, k > 1 ? { k, rate } : null).final;
 }
 
 /** prosale — { k, rate } тарифу ProSale рядка (src/core/prosale.mjs prosaleFor) або null: тоді формула точно як раніше. */
@@ -98,6 +133,14 @@ export function mtPrices(price, available, pricing = DEFAULT_PRICING, prosale = 
 export function rowPrices(row, rrp, available, pricing = DEFAULT_PRICING, prosale = null, drop = null) {
   if (!Number.isFinite(rrp) || rrp <= 0 || typeof available !== "boolean") throw new Error("Невалідні ціна або наявність");
   const rule = effectiveCost(row, rrp, drop);
+  if (rule.kind === "standard" && pricing.cheap && rrp < pricing.cheap.below) {
+    // дорожчий тариф ProSale враховано в самій нормі: націнка зверху могла б перейти поріг доставки або вищої норми
+    // правила 2027: ставка вже з множником чинного режиму, тариф рядка її не змінює; невідома категорія — у 1,5 раза більше (0,75 замість 0,5)
+    const next = isRules2027(pricing);
+    const rate = economRate(row, pricing) ?? pricing.cheap.unknownRate * (next ? modeFactor2027(pricing) / 0.5 : 1);
+    const final0 = cheapFinal(rrp, drop, rate, pricing, next ? 1 : prosale?.k ?? 1);
+    return { ...fromFinal0(final0, available, { ...pricing, extra: 0 }, null), rule: { ...rule, cheap: true } };
+  }
   return { ...fromFinal0(mtMoney(rule.cost + pricing.extra), available, pricing, prosale), rule };
 }
 

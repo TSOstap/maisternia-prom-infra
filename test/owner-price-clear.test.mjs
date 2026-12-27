@@ -104,7 +104,8 @@ test("№ 63: «Ціна власника» постійна — діє (як Р
 test("№ 63: «Ціна вручну» — нова: «Ціни» записують якір (поточна РРЦ) і ціну від неї (+5); РРЦ змінилась — очищують ціну й якір; події в «Журналі»", async () => {
   const w = world();
   await prices(w, 0);
-  const B = rows(w).find((r) => r["Стан синхронізації"] === MATCH.OK && r["Наявність"] === "+"), b = mtText(B["Offer ID"]);
+  // від 1500 грн: там діє чиста «РРЦ − 5»; дешевші — ще й норма заробітку (test/cheap-price.test.mjs)
+  const B = rows(w).find((r) => r["Стан синхронізації"] === MATCH.OK && r["Наявність"] === "+" && Number(r["Ціна постачальника"]) >= 1500), b = mtText(B["Offer ID"]);
   const pb = Number(B["Ціна постачальника"]);
   setCell(w, b, MAN, String(pb + 200));
   const r1 = await prices(w, 1);

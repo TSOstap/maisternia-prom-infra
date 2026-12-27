@@ -36,6 +36,14 @@ export const MODE_FACTORS_2027 = Object.freeze({ "економ": 0.75, "звич
 const ABOVE_MIN_2027 = 0.02;
 const ABOVE_SHARE_2027 = 0.2;
 
+export const isRules2027 = (pricing) => mtText(pricing?.prosaleRules).trim() === PROSALE_RULES_2027;
+/** Множник чинного режиму (pricing.prosaleMode, типово «економ»); невідомий режим — помилка. */
+export function modeFactor2027(pricing) {
+  const factor = MODE_FACTORS_2027[mtText(pricing?.prosaleMode || "економ").trim().toLowerCase()];
+  if (!(factor > 0)) throw new Error("pricing.prosaleMode: невідомий режим ProSale «" + pricing.prosaleMode + "»");
+  return factor;
+}
+
 /** Комісія Prom за замовлення з 01.01.2027 (грн): ціна P, категорія { single (%), threshold (грн | null) }, множник режиму factor. */
 export function prosaleCommission2027(P, { single, threshold }, factor) {
   const s = single / 100;
@@ -63,16 +71,29 @@ export function prosaleFor(row, pricing = null, rates = RATES, rates2027 = RATES
   const t = (own || mtText(pricing?.prosaleCategories?.[mtText(row?.["Категорія Prom ID"]).trim()])).trim().toLowerCase();
   const k = TARIFFS[t];
   if (!k || k === 1) return null;
-  if (mtText(pricing?.prosaleRules).trim() === PROSALE_RULES_2027) {
+  if (isRules2027(pricing)) {
     const c = rates2027?.categories?.[mtText(row?.["Категорія Prom ID"]).trim()];
     if (!c || !Number.isFinite(c.single) || !Number.isFinite(c.oldEcon)) return null;
-    const factor = MODE_FACTORS_2027[mtText(pricing?.prosaleMode || "економ").trim().toLowerCase()];
-    if (!(factor > 0)) throw new Error("pricing.prosaleMode: невідомий режим ProSale «" + pricing.prosaleMode + "»");
+    const factor = modeFactor2027(pricing);
     return { rules: PROSALE_RULES_2027, factor, single: c.single, threshold: c.threshold, rate: c.oldEcon };
   }
   const c = rates?.categories?.[mtText(row?.["Категорія Prom ID"]).trim()];
   if (!c || !Number.isFinite(c.order)) return null;
   return { k, rate: c.order };
+}
+
+/** Ставка «Економ» категорії рядка, %: число — «за замовлення»; 0 — «за перехід» (плата не залежить від ціни); null — категорії немає у файлі.
+ *  pricing.prosaleRules = "2027" → ставка чинного режиму 2027 року (типово «Економ» = 0,75 × єдина). */
+export function economRate(row, pricing = null, rates = RATES, rates2027 = RATES_2027) {
+  const id = mtText(row?.["Категорія Prom ID"]).trim();
+  if (isRules2027(pricing)) {
+    const c = rates2027?.categories?.[id];
+    if (!c) return null;
+    return Number.isFinite(c.single) ? c.single * modeFactor2027(pricing) : 0;
+  }
+  const c = rates?.categories?.[id];
+  if (!c) return null;
+  return Number.isFinite(c.order) ? c.order : 0;
 }
 
 /** Ціна на тарифі з тим самим залишком після комісії, що й ціна final0 на «Економі»; копійки — вгору.
