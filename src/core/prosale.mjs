@@ -82,18 +82,19 @@ export function prosaleFor(row, pricing = null, rates = RATES, rates2027 = RATES
   return { k, rate: c.order };
 }
 
-/** Ставка «Економ» категорії рядка, %: число — «за замовлення»; 0 — «за перехід» (плата не залежить від ціни); null — категорії немає у файлі.
- *  pricing.prosaleRules = "2027" → ставка чинного режиму 2027 року (типово «Економ» = 0,75 × єдина). */
-export function economRate(row, pricing = null, rates = RATES, rates2027 = RATES_2027) {
-  const id = mtText(row?.["Категорія Prom ID"]).trim();
-  if (isRules2027(pricing)) {
-    const c = rates2027?.categories?.[id];
-    if (!c) return null;
-    return Number.isFinite(c.single) ? c.single * modeFactor2027(pricing) : 0;
-  }
-  const c = rates?.categories?.[id];
+/** Ставка «Економ» 2026 року для категорії рядка, %: число — «за замовлення»; 0 — «за перехід» (плата не залежить від ціни); null — категорії немає у файлі. */
+export function economRate(row, rates = RATES) {
+  const c = rates?.categories?.[mtText(row?.["Категорія Prom ID"]).trim()];
   if (!c) return null;
   return Number.isFinite(c.order) ? c.order : 0;
+}
+
+/** Умови 2027 року для категорії рядка → { single, threshold, oldEcon } | null («за перехід» — плата не залежить від ціни).
+ *  Категорії немає у файлі — обережна оцінка: старий «Економ» unknownRate %, єдина вдвічі більша, поріг 20 000. */
+export function terms2027(row, unknownRate = 10, rates2027 = RATES_2027) {
+  const c = rates2027?.categories?.[mtText(row?.["Категорія Prom ID"]).trim()];
+  if (!c) return { single: 2 * unknownRate, threshold: 20000, oldEcon: unknownRate };
+  return Number.isFinite(c.single) && Number.isFinite(c.oldEcon) ? { single: c.single, threshold: c.threshold, oldEcon: c.oldEcon } : null;
 }
 
 /** Ціна на тарифі з тим самим залишком після комісії, що й ціна final0 на «Економі»; копійки — вгору.

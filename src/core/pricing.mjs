@@ -2,7 +2,7 @@
  *  Final = round2(ціна постачальника + extra); Base = round2(round(Final × (1 + markup) / rounding) × rounding).
  *  Знижка «20%» і наявність «+» — лише для available=true. */
 import { mtText } from "./text.mjs";
-import { economRate, isRules2027, modeFactor2027, prosaleCommission, prosaleFinal } from "./prosale.mjs";
+import { economRate, isRules2027, modeFactor2027, prosaleCommission, prosaleCommission2027, prosaleFinal, terms2027 } from "./prosale.mjs";
 
 export const DEFAULT_PRICING = Object.freeze({ extra: 5, markup: 0.25, discount: 20, rounding: 0.01 });
 
@@ -128,17 +128,37 @@ export function mtPrices(price, available, pricing = DEFAULT_PRICING, prosale = 
   return fromFinal0(mtMoney(price + pricing.extra), available, pricing, prosale);
 }
 
+/** Рішення власника 27.12.2026: з 01.01.2027 «піднімаємо ціну товару на стільки щоб заробіток був як на економі 50%».
+ *  final0 — чинна ціна за правилами 2026 року («Економ», ½ єдиної ставки). Повертає найменшу ціну з кроком 4 грн, не нижчу за final0, з якої
+ *  після комісії 2027 року і внеску в «Дешеву доставку» лишається не менше, ніж лишалося з final0. «За перехід» — ціна та сама. */
+export function sameProfit2027(final0, terms, pricing) {
+  if (!terms) return final0;
+  const step = finalStep(pricing), factor = modeFactor2027(pricing);
+  const delivery = (p) => pricing.cheap?.delivery.find(([min]) => p >= min)?.[1] ?? 0;
+  const target = final0 - prosaleCommission(final0, terms.oldEcon) - delivery(final0) - 1e-6;
+  let p = final0;
+  while (p - prosaleCommission2027(p, terms, factor) - delivery(p) < target) p = mtMoney(p + step);
+  return p;
+}
+
+/** Ціни рядка за умовами ProSale 2027: спершу звичайна ціна (усі правила 2026, тариф «Економ»), тоді sameProfit2027. Тариф рядка не впливає.
+ *  «Ціна власника» — постійна, її покупець бачить без змін; pricing.prosaleOwnerPrices = true → піднімається так само, як решта. */
+function rowPrices2027(row, rrp, available, pricing, drop) {
+  const now = rowPrices(row, rrp, available, { ...pricing, prosaleRules: undefined }, null, drop);
+  if (now.rule.kind === "owner" && pricing.prosaleOwnerPrices !== true) return now;
+  const final = sameProfit2027(now.final, terms2027(row, pricing.cheap?.unknownRate), pricing);
+  return final === now.final ? now : { ...now, final, base: mtMoney(final / (1 - pricing.discount / 100)) };
+}
+
 /** Ціни рядка з урахуванням «Ціна власника» / «Ціна вручну» (№ 63): ефективна РРЦ + 5, далі ProSale / × 1,25 / знижка. Без цих
  *  клітинок — точно mtPrices(rrp). rrp — РРЦ постачальника; drop — дроп з Excel (захист «нижче дропу») або null. → { …, rule } */
 export function rowPrices(row, rrp, available, pricing = DEFAULT_PRICING, prosale = null, drop = null) {
   if (!Number.isFinite(rrp) || rrp <= 0 || typeof available !== "boolean") throw new Error("Невалідні ціна або наявність");
+  if (isRules2027(pricing) && pricing.whole === true) return rowPrices2027(row, rrp, available, pricing, drop);
   const rule = effectiveCost(row, rrp, drop);
   if (rule.kind === "standard" && pricing.cheap && rrp < pricing.cheap.below) {
     // дорожчий тариф ProSale враховано в самій нормі: націнка зверху могла б перейти поріг доставки або вищої норми
-    // правила 2027: ставка вже з множником чинного режиму, тариф рядка її не змінює; невідома категорія — у 1,5 раза більше (0,75 замість 0,5)
-    const next = isRules2027(pricing);
-    const rate = economRate(row, pricing) ?? pricing.cheap.unknownRate * (next ? modeFactor2027(pricing) / 0.5 : 1);
-    const final0 = cheapFinal(rrp, drop, rate, pricing, next ? 1 : prosale?.k ?? 1);
+    const final0 = cheapFinal(rrp, drop, economRate(row) ?? pricing.cheap.unknownRate, pricing, prosale?.k ?? 1);
     return { ...fromFinal0(final0, available, { ...pricing, extra: 0 }, null), rule: { ...rule, cheap: true } };
   }
   return { ...fromFinal0(mtMoney(rule.cost + pricing.extra), available, pricing, prosale), rule };

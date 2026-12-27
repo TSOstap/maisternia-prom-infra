@@ -7,8 +7,8 @@
  *   - XML пишеться потоком у sink, тому 30 тис. товарів не впираються в ліміт довжини рядка V8. */
 import crypto from "node:crypto";
 import { mtText } from "./text.mjs";
-import { DEFAULT_PRICING, MANUAL_ANCHOR_COLUMN, MANUAL_PRICE_COLUMN, OWNER_PRICE_COLUMN, cheapFinal, cheapFloor, finalStep, mtMoney, rowPrices } from "./pricing.mjs";
-import { prosaleFor } from "./prosale.mjs";
+import { DEFAULT_PRICING, MANUAL_ANCHOR_COLUMN, MANUAL_PRICE_COLUMN, OWNER_PRICE_COLUMN, cheapFinal, cheapFloor, finalStep, mtMoney, rowPrices, sameProfit2027 } from "./pricing.mjs";
+import { isRules2027, prosaleFor } from "./prosale.mjs";
 import { formatYmlDate } from "./time.mjs";
 import { FROZEN_COLUMNS, GROUP_HEADERS, YML_HEADERS, canonicalGroups, contentSha, idsSha, rowSeal, SEAL_COLUMN } from "./seal.mjs";
 import { sha256 } from "./text.mjs";
@@ -161,6 +161,8 @@ function expectedPrices(r, price, available, pricing) {
   const plain = pricing.cheap ? { ...pricing, cheap: undefined } : pricing;
   const bases = [pricing];
   if (plain !== pricing) bases.push(plain);
+  // 01.01.2027 (умови ProSale 2027): ціни за правилами 2026 року погоджені, доки «Ціни» не перерахували рядок.
+  if (pricing.prosaleRules) bases.push({ ...pricing, prosaleRules: undefined }, { ...plain, prosaleRules: undefined });
   if (pricing.extra !== DEFAULT_PRICING.extra) bases.push({ ...plain, extra: DEFAULT_PRICING.extra });
   for (const pr of bases.flatMap((b) => (b.whole === true ? [b, { ...b, whole: false }] : [b]))) {
     if (pr !== pricing) variants.push(rowPrices(r, price, available, pr, ps, drop));
@@ -181,7 +183,8 @@ function expectedPrices(r, price, available, pricing) {
   const std = own.rule.kind === "standard" ? own : rowPrices(bare, price, available, pricing, ps, drop);
   if (std.rule.cheap) {
     const final = Number(r["Ціна кінцева"]), step = finalStep(pricing);
-    const lo = cheapFloor(price, 0, pricing), hi = cheapFinal(price, price, 15, pricing, ps?.k ?? 1);
+    const lo = cheapFloor(price, 0, pricing), worst = cheapFinal(price, price, 15, pricing, ps?.k ?? 1);
+    const hi = isRules2027(pricing) ? sameProfit2027(worst, { single: 30, threshold: null, oldEcon: 15 }, pricing) : worst;
     if (final >= lo && final <= hi && Math.abs(final / step - Math.round(final / step)) < 1e-9) {
       const e = { ...std, base: mtMoney(final / (1 - pricing.discount / 100)), final };
       if (same(e)) return e;

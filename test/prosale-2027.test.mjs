@@ -95,24 +95,64 @@ test("2027: «Економ» 2027 дешевший за нинішній «Зв�
   assert.ok(jan > 5000);
 });
 
-// Рішення власника 27.12.2026 («готуй, але поки не впроваджуй»): правило дешевих товарів (РРЦ до 1500) рахує норму заробітку за комісією 2027 року.
-test("правило до 1500 грн: без прапорця — стара ставка, з прапорцем — комісія 2027 і заробіток не менший за норму", async () => {
-  const { rowPrices } = await import("../src/core/pricing.mjs");
-  const { productionConfig, PRODUCTION_CHEAP_RULE: C } = await import("../src/pipeline/production.mjs");
-  const CFG = (await import("../config/default.json", { with: { type: "json" } })).default;
-  const R27 = (await import("../config/prosale-rates-2027.json", { with: { type: "json" } })).default.categories;
-  const { economRate, prosaleCommission2027 } = await import("../src/core/prosale.mjs");
-  const old = productionConfig(CFG).pricing, next = productionConfig({ ...CFG, pricing: { ...CFG.pricing, prosaleRules: "2027" } }).pricing;
-  const cat = "14200386", row = { "Offer ID": "1", "Категорія Prom ID": cat }, floor = (t, p) => t.find(([m]) => p >= m)?.[1] ?? 0;
-  assert.equal(economRate(row, old), R27[cat].oldEcon);
-  assert.ok(Math.abs(economRate(row, next) - 0.75 * R27[cat].single) < 1e-9);
-  assert.equal(economRate({ "Категорія Prom ID": "14400502" }, next), 0, "за перехід");
-  assert.equal(economRate({ "Категорія Prom ID": "999999999" }, next), null);
-  for (const [rrp, drop] of [[120, 100], [335, 301.5], [690, 621], [990, 891], [1264, 1137.6], [1499, 1349]]) {
-    const a = rowPrices(row, rrp, true, old, null, drop).final, b = rowPrices(row, rrp, true, next, null, drop).final;
-    assert.ok(b >= a, `${rrp}: ${a} → ${b}`);
-    assert.ok(b - prosaleCommission2027(b, R27[cat], 0.75) - 0.97 * drop - floor(C.delivery, b) >= floor(C.profit, b) - 1e-6, `${rrp}: норма заробітку`);
-    assert.equal(rowPrices({ ...row, "Тариф ProSale": "Звичайний" }, rrp, true, next, { rules: "2027", factor: 0.75, single: 14.6, threshold: 20000, rate: 7.3 }, drop).final, b);
+// Рішення власника 27.12.2026: з 01.01.2027 «піднімаємо ціну товару на стільки щоб заробіток був як на економі 50%».
+const { rowPrices, sameProfit2027 } = await import("../src/core/pricing.mjs");
+const { productionConfig, PRODUCTION_CHEAP_RULE: CHEAP } = await import("../src/pipeline/production.mjs");
+const { terms2027 } = await import("../src/core/prosale.mjs");
+const { renderOffer } = await import("../src/core/yml.mjs");
+const CFG = (await import("../config/default.json", { with: { type: "json" } })).default;
+const OLD = productionConfig(CFG).pricing, NEW = productionConfig({ ...CFG, pricing: { ...CFG.pricing, prosaleRules: "2027" } }).pricing;
+const fee = (p) => CHEAP.delivery.find(([m]) => p >= m)?.[1] ?? 0;
+const CLICK27 = Object.entries(RATES_2027.categories).find(([, c]) => c.click != null)[0];
+
+test("01.01.2027: заробіток у грн не менший, ніж на «Економі» 50 %, і зайвого — менше за крок ціни; РРЦ від 120 до 90 000", () => {
+  for (const cat of ["142001", "14200386", "14200317", "999999999"]) {
+    const row = { "Offer ID": "1", "Категорія Prom ID": cat }, t = terms2027(row, CHEAP.unknownRate);
+    for (const rrp of [120, 187, 199, 335, 640, 699, 990, 1264, 1499, 1500, 2450, 9999, 14500, 21000, 90000]) {
+      const a = rowPrices(row, rrp, true, OLD, null, rrp * 0.9).final, r = rowPrices(row, rrp, true, NEW, null, rrp * 0.9), b = r.final;
+      const was = a - prosaleCommission(a, t.oldEcon) - fee(a), keep = (p) => p - prosaleCommission2027(p, t, 0.75) - fee(p);
+      assert.ok(b >= a && b % 4 === 0 && r.base === b * 1.25, `${cat} ${rrp}: ${a} → ${b}`);
+      assert.ok(keep(b) >= was - 1e-3, `${cat} ${rrp}: ${was} → ${keep(b)}`);
+      if (b > a) assert.ok(keep(b - 4) < was, `${cat} ${rrp}: вистачило б ${b - 4}`);
+    }
   }
-  assert.equal(rowPrices({ ...row, "Ціна власника": "335" }, 300, true, next, null, 200).final, rowPrices({ ...row, "Ціна власника": "335" }, 300, true, old, null, 200).final, "ціна власника не міняється");
+});
+
+test("01.01.2027: «за перехід» — без змін; «Ціна власника» — без змін, з дозволом піднімається; «Ціна вручну» піднімається; без прапорця все як було", () => {
+  const row = { "Offer ID": "1", "Категорія Prom ID": "14200386" };
+  const at = (r, p) => rowPrices(r, 2450, true, p, null, 2200).final;
+  assert.equal(at({ ...row, "Категорія Prom ID": CLICK27 }, NEW), at({ ...row, "Категорія Prom ID": CLICK27 }, OLD));
+  const own = { ...row, "Ціна власника": "2601" }, man = { ...row, "Ціна вручну": "2601" };
+  assert.equal(at(own, NEW), at(own, OLD));
+  assert.ok(at(own, { ...NEW, prosaleOwnerPrices: true }) > at(own, OLD));
+  assert.ok(at(man, NEW) > at(man, OLD));
+  assert.equal(at({ ...row, [PROSALE_TARIFF_COLUMN]: "Звичайний" }, NEW), at(row, NEW), "тариф рядка не впливає");
+  assert.deepEqual(rowPrices(row, 2450, true, { ...NEW, prosaleRules: undefined }, null, 2200), rowPrices(row, 2450, true, OLD, null, 2200));
+  assert.equal(sameProfit2027(1000, null, NEW), 1000);
+});
+
+test("01.01.2027: «Ціни» пишуть нову ціну, фід приймає її і стару (доки рядок не перераховано), а довільну — ні", async () => {
+  const { generateSynthetic } = await import("../src/synth/generator.mjs");
+  const { parseSupplierText } = await import("../src/core/supplier-feed.mjs");
+  const { planRows, LIVE_COLUMNS } = await import("../src/core/sync-plan.mjs");
+  const { groupsForYml, objectsFromValues, GROUP_HEADERS } = await import("../src/core/yml.mjs");
+  const now = Date.parse("2027-01-01T08:00:00Z"), stamp = new Date(now).toISOString();
+  const s = generateSynthetic({ products: 12, queue: 0, deferred: 0, newOffers: 0, seed: 11, now });
+  const [h, ...rest] = s.sheets["Основний каталог"], rows = rest.map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] ?? ""])));
+  const parsed = await parseSupplierText(s.supplierXml(), { maximumChars: 45_000_000, identityFields: true });
+  const all = parsed.offers instanceof Map ? parsed.offers : new Map(Object.entries(parsed.offers));
+  const { groupMap } = groupsForYml(objectsFromValues(s.groups, GROUP_HEADERS));
+  const base = { ...rows.find((x) => x["Наявність"] === "+" && x["Стан синхронізації"] === "ЗІСТАВЛЕНО" && x["Статус імпорту"] === "ДОЗВОЛЕНО"), "Категорія Prom ID": "14200386" };
+  const sid = base["ID постачальника"];
+  for (const price of [335, 1264, 2450]) {
+    const drop = Math.round(price * 90) / 100, r = { ...base, "Ціна постачальника": price, "Дроп-ціна": drop };
+    const offers = new Map(all).set(sid, { ...all.get(sid), price, drop });
+    const by = (pr) => { const [p] = planRows([r], offers, stamp, pr); return Object.fromEntries(Object.entries(r).map(([k, v]) => { const i = LIVE_COLUMNS.indexOf(k); return [k, i >= 0 ? p.next[i] : v]; })); };
+    const show = (row) => renderOffer(row, { success: new Date(row["Оновлено"]).getTime(), groupMap, pricing: NEW, missingPolicy: "unavailable", conflictPolicy: "isolate", inStock: true });
+    const a = by(OLD), b = by(NEW);
+    assert.ok(Number(b["Ціна кінцева"]) > Number(a["Ціна кінцева"]), String(price));
+    for (const row of [a, b]) { const o = show(row); assert.ok(!o.issue && o.kind === "published", `${price}: ${row["Ціна кінцева"]}`); }
+    const f = Number(b["Ціна кінцева"]) + 1001;
+    assert.throws(() => show({ ...b, "Ціна кінцева": f, "Ціна": f * 1.25 }), /не відповідають погодженій формулі/, "довільна ціна");
+  }
 });
