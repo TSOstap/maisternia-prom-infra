@@ -242,6 +242,34 @@ test("«Ціни й наявність»: масова зміна наявнос
   assert.equal(Number(rows(w)[2]["Ціна постачальника"]), Number(before[2]["Ціна постачальника"]) + 100);
 });
 
+// Рішення власника 30.12.2026: «якщо там зараз кожен день буде по 100-200 нових товарів прибери поки це правило».
+test("«Ціни й наявність»: масове надходження не зупиняє оновлення, масове зникнення — зупиняє; stopOnArrivals: true — старе правило", async () => {
+  assert.equal(baseConfig.policy.anomaly.stopOnArrivals, false, "робоче налаштування");
+  const w = world(), allOff = w.xml.replace(/(<offer\b[^>]*\bavailable=")true"/g, '$1false"');
+  const limit = (n, extra = {}) => cfg((c) => { c.policy.anomaly = { ...c.policy.anomaly, maxNewlyMissing: n, ...extra }; });
+  const inStock = () => rows(w).filter((r) => r["Наявність"] === "+").length;
+  await prices(w, 0, { xml: allOff, config: limit(1e6) }); // усе «немає»
+  assert.equal(inStock(), 0);
+  const empty = JSON.stringify(w.sheets.book);
+
+  const old = await prices(w, 5, { xml: dated(w.xml, 5), config: limit(5, { stopOnArrivals: true }) });
+  assert.equal(old.state, "ABORTED");
+  assert.match(old.reason, /«в наявності» стало б \d+ товарів \(поріг 5\)/);
+  assert.equal(JSON.stringify(w.sheets.book), empty, "нічого не записано");
+
+  const now = await prices(w, 10, { xml: dated(w.xml, 10), config: limit(5) });
+  assert.equal(now.state, "PRICES_UPDATED", JSON.stringify(now).slice(0, 300));
+  assert.ok(now.stats.becameAvailable > 5);
+  assert.equal(inStock(), now.stats.becameAvailable);
+  const full = JSON.stringify(w.sheets.book);
+
+  const gone = await prices(w, 15, { xml: dated(allOff, 15), config: limit(5) });
+  assert.equal(gone.state, "ABORTED");
+  assert.match(gone.reason, /«немає в наявності» стало б \d+ товарів \(поріг 5\)/);
+  assert.equal(gone.block.affected, String(now.stats.becameAvailable));
+  assert.equal(JSON.stringify(w.sheets.book), full, "нічого не записано");
+});
+
 test("«Ціни й наявність» (вузьке читання колонок): правка людини між читанням і записом → цей рядок не пишеться; «Журнал» дописано лише для записаного", async () => {
   const w = world();
   await prices(w, 0, { narrow: true });

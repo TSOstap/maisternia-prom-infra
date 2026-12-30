@@ -103,8 +103,10 @@ export function planPrices({ values, offers, stamp, pricing, removed = new Set()
     manualPrice: { active: plan.filter((p) => !p.skip && p.ruleKind === "manual").length, anchored: plan.filter((p) => p.manual?.set != null).length, cleared: plan.filter((p) => p.manual?.clear).length },
   };
   const limit = Math.max(anomaly.maxNewlyMissing, Math.ceil(main.rows.length * anomaly.maxNewlyMissingRatio));
-  const mass = becameUnavailable > limit ? `«немає в наявності» стало б ${becameUnavailable} товарів (поріг ${limit})` : becameAvailable > limit ? `«в наявності» стало б ${becameAvailable} товарів (поріг ${limit})` : "";
-  if (mass) return { abort: { type: "МАСОВА ЗМІНА НАЯВНОСТІ", reason: mass + " — схоже на помилку у фіді постачальника; нічого не записано", affected: String(Math.max(becameAvailable, becameUnavailable)), limit: String(limit) }, stats };
+  // Рішення власника 30.12.2026 («прибери поки це правило»): масове надходження запис не зупиняє — policy.anomaly.stopOnArrivals: false.
+  const arrivedTooMany = anomaly.stopOnArrivals !== false && becameAvailable > limit;
+  const mass = becameUnavailable > limit ? `«немає в наявності» стало б ${becameUnavailable} товарів (поріг ${limit})` : arrivedTooMany ? `«в наявності» стало б ${becameAvailable} товарів (поріг ${limit})` : "";
+  if (mass) return { abort: { type: "МАСОВА ЗМІНА НАЯВНОСТІ", reason: mass + " — схоже на помилку у фіді постачальника; нічого не записано", affected: String(becameUnavailable > limit ? becameUnavailable : becameAvailable), limit: String(limit) }, stats };
   // Події «Журналу» — як у mtUpdate: лише змінені колонки F:K (без «ПОМИЛКА»: незіставлені рядки ця операція не чіпає).
   const journal = changeEntries(stamp, MAIN_TITLE, changed.map((i) => plan[i]));
   for (const i of changed) if (plan[i].clearOwner) journal.push([stamp, MAIN_TITLE, plan[i].id, OWNER_AVAILABILITY_COLUMN, plan[i].clearOwner.before, "", plan[i].match]);

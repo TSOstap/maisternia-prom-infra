@@ -25,8 +25,9 @@ async function world() {
   await mergeNew92({ sheets: w.sheets, readBook: w.readBook, stamp: STAMP });
   return w;
 }
-async function sync(w, xml) {
-  return syncAndIntake(w, xml, { stamp: STAMP, now: NOW, config });
+async function sync(w, xml, anomaly = {}) {
+  const policy = { ...config.policy, anomaly: { ...config.policy.anomaly, ...anomaly } };
+  return syncAndIntake(w, xml, { stamp: STAMP, now: NOW, config: { ...config, policy } });
 }
 
 test("формат «Журналу» = mtUpdate: наявність «+» і «-» без апострофів; рядок постачальника з «=» зберігається як є", async () => {
@@ -74,6 +75,22 @@ test("масова зміна наявності: оновлення забло�
   assert.deepEqual(added[0].slice(0, 5), [STAMP, "СИСТЕМА", "", "ОНОВЛЕННЯ ЗАБЛОКОВАНО", "МАСОВА ЗМІНА НАЯВНОСТІ"]);
   assert.match(added[0][5], /^зачеплено \d+; поріг 50$/);
   assert.match(added[0][6], /«немає в наявності» стало \d+ товарів/);
+});
+
+test("масове надходження: «Оновити товари» не зупиняється (рішення власника 30.12.2026); stopOnArrivals: true — старе правило", async () => {
+  const w = await world(), off = w.xml.replace(/available="true"/g, 'available="false"');
+  const inStock = () => readSheet(w.book[SHEET.main], SHEET.main).rows.filter((r) => r["Наявність"] === "+").length;
+  assert.equal((await sync(w, off, { maxNewlyMissing: 1e6 })).state, "SYNCED");
+  const none = inStock();
+
+  const old = await sync(w, w.xml, { maxNewlyMissing: 5, stopOnArrivals: true });
+  assert.equal(old.state, "ABORTED");
+  assert.match(old.reason, /«в наявності» стало \d+ товарів \(поріг 5\)/);
+  assert.equal(inStock(), none);
+
+  const r = await sync(w, w.xml, { maxNewlyMissing: 5, stopOnArrivals: false });
+  assert.equal(r.state, "SYNCED", JSON.stringify(r).slice(0, 300));
+  assert.ok(inStock() > none + 5);
 });
 
 test("якщо запис у «Журнал» не вдався — нічого не змінено, причина лишається в результаті (для журналу GitHub)", async () => {
