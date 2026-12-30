@@ -61,7 +61,7 @@
   "guards": {
     "maxRemovedWithoutApproval": 0
   },
-  "_policy": "Рішення D1 і D1b власника від 21.10.2026 (ARCHITECTURE.md, розділ 6). missing='block' / conflict='block' — чинна поведінка LIVE.",
+  "_policy": "Рішення D1 і D1b власника від 21.10.2026 (ARCHITECTURE.md, розділ 6). missing='block' / conflict='block' — чинна поведінка LIVE. anomaly.stopOnArrivals=false (рішення власника 30.12.2026, поки щодня 100–200 надходжень): скільки б товарів не з'явилось за раз, оновлення не зупиняється; масове зникнення зупиняє, як було. true — старе правило.",
   "policy": {
     "missing": "unavailable",
     "conflict": "isolate",
@@ -71,7 +71,8 @@
     "proposeArchiveAfterDays": 90,
     "anomaly": {
       "maxNewlyMissing": 50,
-      "maxNewlyMissingRatio": 0.02
+      "maxNewlyMissingRatio": 0.02,
+      "stopOnArrivals": false
     }
   },
   "identity": {

@@ -1055,7 +1055,8 @@ export function planSheetSync({ book, parsed, stamp, config, now, groupsRows, fu
   // Захист від пошкодженого/помилкового фіду: масове зникнення або масова зміна наявності — нічого не пишемо.
   if (missingNew > 0 && missingNew >= missingLimit) return stop("МАСОВЕ ЗНИКНЕННЯ", `зникло ${missingNew} товарів основного каталогу (поріг ${missingLimit}) — схоже на збій постачальника; нічого не записано`, missingNew, missingLimit);
   if (becameUnavailable > limit) return stop("МАСОВА ЗМІНА НАЯВНОСТІ", `«немає в наявності» стало ${becameUnavailable} товарів (поріг ${limit}) — схоже на помилку у фіді постачальника; нічого не записано`, becameUnavailable, limit);
-  if (becameAvailable > limit) return stop("МАСОВА ЗМІНА НАЯВНОСТІ", `«в наявності» стало ${becameAvailable} товарів (поріг ${limit}) — схоже на помилку у фіді постачальника; нічого не записано`, becameAvailable, limit);
+  // Рішення власника 30.12.2026: масове надходження не зупиняє — policy.anomaly.stopOnArrivals: false.
+  if (an.stopOnArrivals !== false && becameAvailable > limit) return stop("МАСОВА ЗМІНА НАЯВНОСТІ", `«в наявності» стало ${becameAvailable} товарів (поріг ${limit}) — схоже на помилку у фіді постачальника; нічого не записано`, becameAvailable, limit);
 
   // 3. Нові позиції: ID постачальника, якого немає в жодній картці/черзі/відкладених і не заморожений.
   const archived = archivedRows(book); // видалені товари — відомі: постачальник не поверне їх у «Нові товари»
