@@ -118,20 +118,23 @@ test("01.01.2027: заробіток у грн не менший, ніж на «
   }
 });
 
-test("01.01.2027: «за перехід» — без змін; «Ціна власника» — без змін, з дозволом піднімається; «Ціна вручну» піднімається; без прапорця все як було", () => {
+test("01.01.2027: «за перехід» — без змін; «Ціна власника» з міткою «Економ» — без змін, без мітки або з дозволом піднімається; «Ціна вручну» піднімається; без прапорця все як було", () => {
   const row = { "Offer ID": "1", "Категорія Prom ID": "14200386" };
   const at = (r, p) => rowPrices(r, 2450, true, p, null, 2200).final;
   assert.equal(at({ ...row, "Категорія Prom ID": CLICK27 }, NEW), at({ ...row, "Категорія Prom ID": CLICK27 }, OLD));
-  const own = { ...row, "Ціна власника": "2601" }, man = { ...row, "Ціна вручну": "2601" };
+  const own = { ...row, "Ціна власника": "2601", [PROSALE_TARIFF_COLUMN]: "Економ" }, man = { ...row, "Ціна вручну": "2601" };
   assert.equal(at(own, NEW), at(own, OLD));
   assert.ok(at(own, { ...NEW, prosaleOwnerPrices: true }) > at(own, OLD));
+  // Рішення власника 30.12.2026 (167 товарів сезонної акції): мітку знято, тож ціна йде за тарифом і 1 січня не падає назад.
+  for (const label of ["", "Звичайний"]) assert.equal(at({ ...own, [PROSALE_TARIFF_COLUMN]: label }, NEW), at(own, { ...NEW, prosaleOwnerPrices: true }), label);
   assert.ok(at(man, NEW) > at(man, OLD));
   assert.equal(at({ ...row, [PROSALE_TARIFF_COLUMN]: "Звичайний" }, NEW), at(row, NEW), "тариф рядка не впливає");
   assert.deepEqual(rowPrices(row, 2450, true, { ...NEW, prosaleRules: undefined }, null, 2200), rowPrices(row, 2450, true, OLD, null, 2200));
   assert.equal(sameProfit2027(1000, null, NEW), 1000);
 });
 
-test("01.01.2027: «Ціни» пишуть нову ціну, фід приймає її і стару (доки рядок не перераховано), а довільну — ні", async () => {
+/** Рядок каталогу, який фід публікує, і перевірка цього рядка фідом за правилами pricing. */
+async function feedCase() {
   const { generateSynthetic } = await import("../src/synth/generator.mjs");
   const { parseSupplierText } = await import("../src/core/supplier-feed.mjs");
   const { planRows, LIVE_COLUMNS } = await import("../src/core/sync-plan.mjs");
@@ -144,15 +147,38 @@ test("01.01.2027: «Ціни» пишуть нову ціну, фід прийм
   const { groupMap } = groupsForYml(objectsFromValues(s.groups, GROUP_HEADERS));
   const base = { ...rows.find((x) => x["Наявність"] === "+" && x["Стан синхронізації"] === "ЗІСТАВЛЕНО" && x["Статус імпорту"] === "ДОЗВОЛЕНО"), "Категорія Prom ID": "14200386" };
   const sid = base["ID постачальника"];
-  for (const price of [335, 1264, 2450]) {
-    const drop = Math.round(price * 90) / 100, r = { ...base, "Ціна постачальника": price, "Дроп-ціна": drop };
+  /** by(pr) — рядок після «Цін» за правилами pr; show(row, pr) — той самий рядок у фіді. */
+  return (price, cells = {}) => {
+    const drop = Math.round(price * 90) / 100, r = { ...base, ...cells, "Ціна постачальника": price, "Дроп-ціна": drop };
     const offers = new Map(all).set(sid, { ...all.get(sid), price, drop });
     const by = (pr) => { const [p] = planRows([r], offers, stamp, pr); return Object.fromEntries(Object.entries(r).map(([k, v]) => { const i = LIVE_COLUMNS.indexOf(k); return [k, i >= 0 ? p.next[i] : v]; })); };
-    const show = (row) => renderOffer(row, { success: new Date(row["Оновлено"]).getTime(), groupMap, pricing: NEW, missingPolicy: "unavailable", conflictPolicy: "isolate", inStock: true });
-    const a = by(OLD), b = by(NEW);
+    const show = (row, pricing = NEW) => renderOffer(row, { success: new Date(row["Оновлено"]).getTime(), groupMap, pricing, missingPolicy: "unavailable", conflictPolicy: "isolate", inStock: true });
+    return { by, show };
+  };
+}
+
+test("01.01.2027: «Ціни» пишуть нову ціну, фід приймає її і стару (доки рядок не перераховано), а довільну — ні", async () => {
+  const make = await feedCase();
+  for (const price of [335, 1264, 2450]) {
+    const { by, show } = make(price), a = by(OLD), b = by(NEW);
     assert.ok(Number(b["Ціна кінцева"]) > Number(a["Ціна кінцева"]), String(price));
     for (const row of [a, b]) { const o = show(row); assert.ok(!o.issue && o.kind === "published", `${price}: ${row["Ціна кінцева"]}`); }
     const f = Number(b["Ціна кінцева"]) + 1001;
     assert.throws(() => show({ ...b, "Ціна кінцева": f, "Ціна": f * 1.25 }), /не відповідають погодженій формулі/, "довільна ціна");
+  }
+});
+
+// 30.12.2026 у всіх розділах поставлено «Звичайний»: 1 січня в таблиці лежатимуть ціни з націнкою 2026 року. Без цього фід між вмиканням
+// правил і «Цінами» прибрав би з продажу 590 товарів на «Звичайному» і 1878 на «Економі» (розрахунок на таблиці 30.12).
+test("01.01.2027: фід приймає ціни з націнкою «Звичайний» 2026 року, доки «Ціни» не перерахували рядок; довільну — ні", async () => {
+  const make = await feedCase(), prosaleCategories = { 14200386: "Звичайний" };
+  for (const mode of ["звичайний", "економ"]) {
+    const next = { ...NEW, prosaleMode: mode, prosaleCategories };
+    for (const [price, cells] of [[335, {}], [1264, {}], [2450, {}], [14500, {}], [2450, { "Ціна власника": "2601" }], [2450, { "Ціна власника": "2601", [PROSALE_TARIFF_COLUMN]: "Економ" }]]) {
+      const { by, show } = make(price, cells), was = by({ ...OLD, prosaleCategories }), will = by(next), name = `${mode} ${price} ${JSON.stringify(cells)}`;
+      for (const row of [was, will]) { const o = show(row, next); assert.ok(!o.issue && o.kind === "published", `${name}: ${row["Ціна кінцева"]}`); }
+      const f = Number(was["Ціна кінцева"]) + 1001;
+      assert.throws(() => show({ ...was, "Ціна кінцева": f, "Ціна": f * 1.25 }, next), /не відповідають погодженій формулі/, name);
+    }
   }
 });

@@ -2,7 +2,7 @@
  *  Final = round2(ціна постачальника + extra); Base = round2(round(Final × (1 + markup) / rounding) × rounding).
  *  Знижка «20%» і наявність «+» — лише для available=true. */
 import { mtText } from "./text.mjs";
-import { economRate, isRules2027, modeFactor2027, prosaleCommission, prosaleCommission2027, prosaleFinal, terms2027 } from "./prosale.mjs";
+import { PROSALE_TARIFF_COLUMN, economRate, isRules2027, modeFactor2027, prosaleCommission, prosaleCommission2027, prosaleFinal, terms2027 } from "./prosale.mjs";
 
 export const DEFAULT_PRICING = Object.freeze({ extra: 5, markup: 0.25, discount: 20, rounding: 0.01 });
 
@@ -141,11 +141,14 @@ export function sameProfit2027(final0, terms, pricing) {
   return p;
 }
 
-/** Ціни рядка за умовами ProSale 2027: спершу звичайна ціна (усі правила 2026, тариф «Економ»), тоді sameProfit2027. Тариф рядка не впливає.
- *  «Ціна власника» — постійна, її покупець бачить без змін; pricing.prosaleOwnerPrices = true → піднімається так само, як решта. */
+/** Ціни рядка за умовами ProSale 2027: спершу звичайна ціна (усі правила 2026, тариф «Економ»), тоді sameProfit2027. Тариф рядка впливає
+ *  лише на «Ціну власника»: з міткою «Економ» вона постійна, покупець бачить її без змін; без мітки — піднімається так само, як решта
+ *  (рішення власника 30.12.2026 для 167 товарів сезонної акції: «онови йому тариф на звичайний зміни ціну» — інакше 1 січня вони впали б
+ *  назад). pricing.prosaleOwnerPrices = true → піднімаються всі. */
 function rowPrices2027(row, rrp, available, pricing, drop) {
   const now = rowPrices(row, rrp, available, { ...pricing, prosaleRules: undefined }, null, drop);
-  if (now.rule.kind === "owner" && pricing.prosaleOwnerPrices !== true) return now;
+  const keepOwner = mtText(row?.[PROSALE_TARIFF_COLUMN]).trim().toLowerCase() === "економ" && pricing.prosaleOwnerPrices !== true;
+  if (now.rule.kind === "owner" && keepOwner) return now;
   const final = sameProfit2027(now.final, terms2027(row, pricing.cheap?.unknownRate), pricing);
   return final === now.final ? now : { ...now, final, base: mtMoney(final / (1 - pricing.discount / 100)) };
 }

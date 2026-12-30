@@ -161,17 +161,18 @@ function expectedPrices(r, price, available, pricing) {
   const plain = pricing.cheap ? { ...pricing, cheap: undefined } : pricing;
   const bases = [pricing];
   if (plain !== pricing) bases.push(plain);
-  // 01.01.2027 (умови ProSale 2027): ціни за правилами 2026 року погоджені, доки «Ціни» не перерахували рядок.
+  // 01.01.2027 (умови ProSale 2027): ціни за правилами 2026 року (з тодішньою націнкою тарифу) погоджені, доки «Ціни» не перерахували рядок.
   if (pricing.prosaleRules) bases.push({ ...pricing, prosaleRules: undefined }, { ...plain, prosaleRules: undefined });
   if (pricing.extra !== DEFAULT_PRICING.extra) bases.push({ ...plain, extra: DEFAULT_PRICING.extra });
   for (const pr of bases.flatMap((b) => (b.whole === true ? [b, { ...b, whole: false }] : [b]))) {
-    if (pr !== pricing) variants.push(rowPrices(r, price, available, pr, ps, drop));
-    if (ps) variants.push(rowPrices(r, price, available, pr, null, drop));
+    const tariff = prosaleFor(r, pr);
+    if (pr !== pricing) variants.push(rowPrices(r, price, available, pr, tariff, drop));
+    if (tariff) variants.push(rowPrices(r, price, available, pr, null, drop));
     // Перехідний стан: правило вже записано, а «Ціни» ще не перерахували рядок — чинні стандартні ціни теж погоджені (не ізолюємо товар).
     // 23.12.2026: «стандартна ціна» дешевого товару — за правилом pricing.cheap, тому беремо рядок без цін власника, а не mtPrices.
     if (own.rule.kind !== "standard") {
-      variants.push(rowPrices(bare, price, available, pr, ps, drop));
-      if (ps) variants.push(rowPrices(bare, price, available, pr, null, drop));
+      variants.push(rowPrices(bare, price, available, pr, tariff, drop));
+      if (tariff) variants.push(rowPrices(bare, price, available, pr, null, drop));
     }
   }
   const same = (e) => Number(r["Ціна"]) === e.base && Number(r["Ціна кінцева"]) === e.final;
@@ -183,7 +184,8 @@ function expectedPrices(r, price, available, pricing) {
   const std = own.rule.kind === "standard" ? own : rowPrices(bare, price, available, pricing, ps, drop);
   if (std.rule.cheap) {
     const final = Number(r["Ціна кінцева"]), step = finalStep(pricing);
-    const lo = cheapFloor(price, 0, pricing), worst = cheapFinal(price, price, 15, pricing, ps?.k ?? 1);
+    const k = prosaleFor(r, { ...pricing, prosaleRules: undefined })?.k ?? 1;
+    const lo = cheapFloor(price, 0, pricing), worst = cheapFinal(price, price, 15, pricing, k);
     const hi = isRules2027(pricing) ? sameProfit2027(worst, { single: 30, threshold: null, oldEcon: 15 }, pricing) : worst;
     if (final >= lo && final <= hi && Math.abs(final / step - Math.round(final / step)) < 1e-9) {
       const e = { ...std, base: mtMoney(final / (1 - pricing.discount / 100)), final };
