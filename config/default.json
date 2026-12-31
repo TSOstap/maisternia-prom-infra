@@ -5,7 +5,9 @@
     "markup": 0.25,
     "discount": 20,
     "rounding": 0.01,
-    "whole": true
+    "whole": true,
+    "prosaleRules": "2027",
+    "prosaleMode": "звичайний"
   },
   "supplier": {
     "allowedUrlPattern": "^https://market-tools\\.com\\.ua/",

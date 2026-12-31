@@ -16,7 +16,8 @@ import CONFIG from "../config/default.json" with { type: "json" };
 import RATES from "../config/prosale-rates.json" with { type: "json" };
 import { productionConfig, PRODUCTION_CHEAP_RULE } from "../src/pipeline/production.mjs";
 
-const PROD = productionConfig(CONFIG).pricing;
+// Правила 2026 року: ціна, від якої рахує й режим 2027 (test/prosale-2027.test.mjs).
+const PROD = productionConfig({ ...CONFIG, pricing: { ...CONFIG.pricing, prosaleRules: undefined } }).pricing;
 const C = PRODUCTION_CHEAP_RULE;
 const NOW = Date.parse("2026-12-23T18:00:00Z");
 const STAMP = new Date(NOW).toISOString();

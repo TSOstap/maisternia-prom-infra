@@ -2,7 +2,7 @@
  *  Final = round2(ціна постачальника + extra); Base = round2(round(Final × (1 + markup) / rounding) × rounding).
  *  Знижка «20%» і наявність «+» — лише для available=true. */
 import { mtText } from "./text.mjs";
-import { PROSALE_TARIFF_COLUMN, economRate, isRules2027, modeFactor2027, prosaleCommission, prosaleCommission2027, prosaleFinal, terms2027 } from "./prosale.mjs";
+import { PROSALE_TARIFF_COLUMN, economRate, isRules2027, modeFactor2027, prosaleCommission, prosaleCommission2027, prosaleFinal, tariff2026, terms2027 } from "./prosale.mjs";
 
 export const DEFAULT_PRICING = Object.freeze({ extra: 5, markup: 0.25, discount: 20, rounding: 0.01 });
 
@@ -130,14 +130,18 @@ export function mtPrices(price, available, pricing = DEFAULT_PRICING, prosale = 
 
 /** Рішення власника 27.12.2026: з 01.01.2027 «піднімаємо ціну товару на стільки щоб заробіток був як на економі 50%».
  *  final0 — чинна ціна за правилами 2026 року («Економ», ½ єдиної ставки). Повертає найменшу ціну з кроком 4 грн, не нижчу за final0, з якої
- *  після комісії 2027 року і внеску в «Дешеву доставку» лишається не менше, ніж лишалося з final0. «За перехід» — ціна та сама. */
-export function sameProfit2027(final0, terms, pricing) {
+ *  після комісії 2027 року і внеску в «Дешеву доставку» лишається не менше, ніж лишалося з final0. «За перехід» — ціна та сама.
+ *  usual — ціна, яка стояла в цьому самому режимі до 01.01.2027. Якщо вона й тепер лишає той самий заробіток (різниця менша за крок ціни),
+ *  повертається вона: на «Звичайному» до 10 000 грн комісія не змінилась, і міняти ціну на 4 грн лише через округлення нема для чого. */
+export function sameProfit2027(final0, terms, pricing, usual = null) {
   if (!terms) return final0;
   const step = finalStep(pricing), factor = modeFactor2027(pricing);
   const delivery = (p) => pricing.cheap?.delivery.find(([min]) => p >= min)?.[1] ?? 0;
+  const left = (p) => p - prosaleCommission2027(p, terms, factor) - delivery(p);
   const target = final0 - prosaleCommission(final0, terms.oldEcon) - delivery(final0) - 1e-6;
+  if (usual !== null && Math.abs(left(usual) - target) < step) return usual;
   let p = final0;
-  while (p - prosaleCommission2027(p, terms, factor) - delivery(p) < target) p = mtMoney(p + step);
+  while (left(p) < target) p = mtMoney(p + step);
   return p;
 }
 
@@ -146,10 +150,13 @@ export function sameProfit2027(final0, terms, pricing) {
  *  (рішення власника 30.12.2026 для 167 товарів сезонної акції: «онови йому тариф на звичайний зміни ціну» — інакше 1 січня вони впали б
  *  назад). pricing.prosaleOwnerPrices = true → піднімаються всі. */
 function rowPrices2027(row, rrp, available, pricing, drop) {
-  const now = rowPrices(row, rrp, available, { ...pricing, prosaleRules: undefined }, null, drop);
+  const rules2026 = { ...pricing, prosaleRules: undefined };
+  const now = rowPrices(row, rrp, available, rules2026, null, drop);
   const keepOwner = mtText(row?.[PROSALE_TARIFF_COLUMN]).trim().toLowerCase() === "економ" && pricing.prosaleOwnerPrices !== true;
   if (now.rule.kind === "owner" && keepOwner) return now;
-  const final = sameProfit2027(now.final, terms2027(row, pricing.cheap?.unknownRate), pricing);
+  const terms = terms2027(row, pricing.cheap?.unknownRate), tariff = terms && tariff2026(pricing, terms);
+  const usual = tariff?.k > 1 ? rowPrices(row, rrp, available, rules2026, tariff, drop).final : null;
+  const final = sameProfit2027(now.final, terms, pricing, usual);
   return final === now.final ? now : { ...now, final, base: mtMoney(final / (1 - pricing.discount / 100)) };
 }
 

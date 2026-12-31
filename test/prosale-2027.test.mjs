@@ -101,7 +101,9 @@ const { productionConfig, PRODUCTION_CHEAP_RULE: CHEAP } = await import("../src/
 const { terms2027 } = await import("../src/core/prosale.mjs");
 const { renderOffer } = await import("../src/core/yml.mjs");
 const CFG = (await import("../config/default.json", { with: { type: "json" } })).default;
-const OLD = productionConfig(CFG).pricing, NEW = productionConfig({ ...CFG, pricing: { ...CFG.pricing, prosaleRules: "2027" } }).pricing;
+// Правила й режим задано явно: у config/default.json вони чинні з 01.01.2027, а тут порівнюємо «до» і «після».
+const rules = (extra) => productionConfig({ ...CFG, pricing: { ...CFG.pricing, ...extra } }).pricing;
+const OLD = rules({ prosaleRules: undefined, prosaleMode: undefined }), NEW = rules({ prosaleRules: "2027", prosaleMode: "економ" });
 const fee = (p) => CHEAP.delivery.find(([m]) => p >= m)?.[1] ?? 0;
 const CLICK27 = Object.entries(RATES_2027.categories).find(([, c]) => c.click != null)[0];
 
@@ -131,6 +133,29 @@ test("01.01.2027: «за перехід» — без змін; «Ціна вла
   assert.equal(at({ ...row, [PROSALE_TARIFF_COLUMN]: "Звичайний" }, NEW), at(row, NEW), "тариф рядка не впливає");
   assert.deepEqual(rowPrices(row, 2450, true, { ...NEW, prosaleRules: undefined }, null, 2200), rowPrices(row, 2450, true, OLD, null, 2200));
   assert.equal(sameProfit2027(1000, null, NEW), 1000);
+});
+
+test("01.01.2027, «Звичайний»: ціна, яка вже дає заробіток «Економу» 50 %, лишається; де комісія зросла — піднімається до того самого заробітку", () => {
+  const usual = rules({ prosaleRules: "2027", prosaleMode: "звичайний" });
+  let same = 0, raised = 0;
+  for (const cat of ["142001", "14200386", "14200317"]) {
+    const row = { "Offer ID": "1", "Категорія Prom ID": cat }, t = terms2027(row, CHEAP.unknownRate);
+    const keep = (p) => p - prosaleCommission2027(p, t, 1) - fee(p);
+    for (const column of [null, "Ціна вручну", "Ціна власника"]) {
+      for (const rrp of [120, 187, 199, 335, 640, 699, 990, 1264, 1499, 1500, 2450, 7300, 9100, 9999, 14500, 21000, 90000]) {
+        const r = column ? { ...row, [column]: String(rrp) } : row;
+        const econ = rowPrices(r, rrp, true, OLD, null, rrp * 0.9).final, was = econ - prosaleCommission(econ, t.oldEcon) - fee(econ);
+        const before = rowPrices(r, rrp, true, OLD, { k: 2, rate: t.oldEcon }, rrp * 0.9).final;      // ціна «Звичайного» в грудні 2026
+        const next = rowPrices(r, rrp, true, usual, null, rrp * 0.9), name = `${cat} ${column} ${rrp}: ${before} → ${next.final}`;
+        assert.ok(next.final % 4 === 0 && next.base === next.final * 1.25, name);
+        assert.ok(keep(next.final) > was - 4, name);
+        if (Math.abs(keep(before) - was) < 4) { assert.equal(next.final, before, name); same++; }
+        else { assert.ok(keep(next.final) >= was - 1e-3 && (next.final === econ || keep(next.final - 4) < was), name); raised++; }
+        if (before > 11000) assert.ok(next.final > before, name);                                      // від 10 000 грн комісія справді більша
+      }
+    }
+  }
+  assert.ok(same > 60 && raised > 20, `${same} / ${raised}`);
 });
 
 /** Рядок каталогу, який фід публікує, і перевірка цього рядка фідом за правилами pricing. */

@@ -21,7 +21,8 @@ import baseConfig from "../config/default.json" with { type: "json" };
 
 const NOW = Date.parse("2026-11-16T08:00:00Z");
 const MAIN = "Основний каталог", JOURNAL = "Журнал";
-const cfg = () => { const c = productionConfig(structuredClone(baseConfig)); c.supplier.minimumOffers = 10; return c; };
+// Ціни тут — за правилами 2026 року; режим 2027 перевіряє test/prosale-2027.test.mjs.
+const cfg = () => { const c = productionConfig(structuredClone(baseConfig)); delete c.pricing.prosaleRules; c.supplier.minimumOffers = 10; return c; };
 const okCc = () => Object.freeze({ held: new Set(), removed: new Set(), tombstoned: new Map(), blocked: false, reasons: [], fingerprint: "fp-", gate: { check: () => ({ blocked: false, kind: "NONE" }) } });
 const dated = (xml, min = 0) => xml.replace(/date="[^"]*"/, () => { const d = new Date(NOW + min * 60_000 + 2 * 3600_000); return `date="${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)}"`; });
 

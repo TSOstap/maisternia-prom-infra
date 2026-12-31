@@ -21,7 +21,7 @@ const NOW = Date.parse("2026-10-22T10:00:00Z");
 const at = (min) => new Date(NOW + min * 60_000).toISOString();
 // ENG-28b: поріг МАСОВОГО ЗНИКНЕННЯ синхронізації — менший із «50» і «2 %» каталогу; тут перевіряється HOLD присутності, тож
 // синхронізаційний поріг — абсолютний (частка 1), щоб на малому синтетичному каталозі не випереджати HOLD.
-const cfg = (presence) => { const c = structuredClone(baseConfig); c.ownerPriority = { enabled: true }; c.supplier.minimumOffers = 10; c.policy.anomaly = { ...c.policy.anomaly, maxNewlyMissingRatio: 1 }; if (presence) c.presence = presence; return c; };
+const cfg = (presence) => { const c = structuredClone(baseConfig); delete c.pricing.prosaleRules; c.ownerPriority = { enabled: true }; c.supplier.minimumOffers = 10; c.policy.anomaly = { ...c.policy.anomaly, maxNewlyMissingRatio: 1 }; if (presence) c.presence = presence; return c; };
 const okCc = (removed = []) => Object.freeze({ held: new Set(removed), removed: new Set(removed), tombstoned: new Map(removed.map((id) => [id, { stage: "REGISTERED" }])), blocked: false, reasons: [], fingerprint: "fp-" + removed.join(","), gate: { check: () => ({ blocked: false, kind: "NONE" }) } });
 /** Повний фід: опис у кожному offer (синтетичний генератор описів не пише). */
 const full = (xml) => xml.replace(/<\/offer>/g, "<description>Опис постачальника</description></offer>");

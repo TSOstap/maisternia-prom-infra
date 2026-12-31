@@ -37,9 +37,12 @@ const ABOVE_MIN_2027 = 0.02;
 const ABOVE_SHARE_2027 = 0.2;
 
 export const isRules2027 = (pricing) => mtText(pricing?.prosaleRules).trim() === PROSALE_RULES_2027;
+const modeName2027 = (pricing) => mtText(pricing?.prosaleMode || "економ").trim().toLowerCase();
+/** Чинний режим мовою правил 2026 року: { k, rate } — щоб порахувати ціну, яка стояла в цьому режимі до 01.01.2027. */
+export const tariff2026 = (pricing, terms) => ({ k: TARIFFS[modeName2027(pricing)], rate: terms.oldEcon });
 /** Множник чинного режиму (pricing.prosaleMode, типово «економ»); невідомий режим — помилка. */
 export function modeFactor2027(pricing) {
-  const factor = MODE_FACTORS_2027[mtText(pricing?.prosaleMode || "економ").trim().toLowerCase()];
+  const factor = MODE_FACTORS_2027[modeName2027(pricing)];
   if (!(factor > 0)) throw new Error("pricing.prosaleMode: невідомий режим ProSale «" + pricing.prosaleMode + "»");
   return factor;
 }
