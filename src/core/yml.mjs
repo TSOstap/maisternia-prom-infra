@@ -7,7 +7,7 @@
  *   - XML пишеться потоком у sink, тому 30 тис. товарів не впираються в ліміт довжини рядка V8. */
 import crypto from "node:crypto";
 import { mtText } from "./text.mjs";
-import { DEFAULT_PRICING, MANUAL_ANCHOR_COLUMN, MANUAL_PRICE_COLUMN, OWNER_PRICE_COLUMN, cheapFinal, cheapFloor, finalStep, mtMoney, rowPrices, sameProfit2027 } from "./pricing.mjs";
+import { DEFAULT_PRICING, MANUAL_ANCHOR_COLUMN, MANUAL_PRICE_COLUMN, OWNER_PRICE_COLUMN, cheapFinal, cheapFloor, finalStep, mtMoney, rowPrices, CARD_PAYOUT_FEE, notMinusWithPayout, sameProfit2027 } from "./pricing.mjs";
 import { isRules2027, prosaleFor } from "./prosale.mjs";
 import { formatYmlDate } from "./time.mjs";
 import { FROZEN_COLUMNS, GROUP_HEADERS, YML_HEADERS, canonicalGroups, contentSha, idsSha, rowSeal, SEAL_COLUMN } from "./seal.mjs";
@@ -163,8 +163,11 @@ function expectedPrices(r, price, available, pricing) {
   if (plain !== pricing) bases.push(plain);
   // 01.01.2027 (умови ProSale 2027): ціни за правилами 2026 року (з тодішньою націнкою тарифу) погоджені, доки «Ціни» не перерахували рядок.
   if (pricing.prosaleRules) bases.push({ ...pricing, prosaleRules: undefined }, { ...plain, prosaleRules: undefined });
-  // Режим ProSale 2027 змінено («Звичайний» ↔ «Економ») — ціни за обома режимами погоджені, доки «Ціни» не перерахували рядок.
-  if (isRules2027(pricing)) for (const prosaleMode of ["економ", "звичайний"]) bases.push({ ...pricing, prosaleMode });
+  // Режим ProSale 2027 («Звичайний» ↔ «Економ») або виплату Пром-оплати змінено — ціни за обома режимами, з виплатою і без неї, погоджені,
+  // доки «Ціни» не перерахували рядок.
+  if (isRules2027(pricing)) {
+    for (const prosaleMode of ["економ", "звичайний"]) for (const payoutFee of [CARD_PAYOUT_FEE, undefined]) bases.push({ ...pricing, prosaleMode, payoutFee });
+  }
   if (pricing.extra !== DEFAULT_PRICING.extra) bases.push({ ...plain, extra: DEFAULT_PRICING.extra });
   for (const pr of bases.flatMap((b) => (b.whole === true ? [b, { ...b, whole: false }] : [b]))) {
     const tariff = prosaleFor(r, pr);
@@ -188,7 +191,8 @@ function expectedPrices(r, price, available, pricing) {
     const final = Number(r["Ціна кінцева"]), step = finalStep(pricing);
     const k = prosaleFor(r, { ...pricing, prosaleRules: undefined })?.k ?? 1;
     const lo = cheapFloor(price, 0, pricing), worst = cheapFinal(price, price, 15, pricing, k);
-    const hi = isRules2027(pricing) ? sameProfit2027(worst, { single: 30, threshold: null, oldEcon: 15 }, pricing) : worst;
+    const terms = { single: 30, threshold: null, oldEcon: 15 };
+    const hi = isRules2027(pricing) ? notMinusWithPayout(sameProfit2027(worst, terms, pricing), price, price, terms, { ...pricing, payoutFee: CARD_PAYOUT_FEE }) : worst;
     if (final >= lo && final <= hi && Math.abs(final / step - Math.round(final / step)) < 1e-9) {
       const e = { ...std, base: mtMoney(final / (1 - pricing.discount / 100)), final };
       if (same(e)) return e;

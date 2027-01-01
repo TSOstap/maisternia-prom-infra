@@ -102,7 +102,7 @@ const { terms2027 } = await import("../src/core/prosale.mjs");
 const { renderOffer } = await import("../src/core/yml.mjs");
 const CFG = (await import("../config/default.json", { with: { type: "json" } })).default;
 // Правила й режим задано явно: у config/default.json вони чинні з 01.01.2027, а тут порівнюємо «до» і «після».
-const rules = (extra) => productionConfig({ ...CFG, pricing: { ...CFG.pricing, ...extra } }).pricing;
+const rules = (extra) => productionConfig({ ...CFG, pricing: { ...CFG.pricing, payoutFee: undefined, ...extra } }).pricing; // виплату Пром-оплати перевірено окремо
 const OLD = rules({ prosaleRules: undefined, prosaleMode: undefined }), NEW = rules({ prosaleRules: "2027", prosaleMode: "економ" });
 const fee = (p) => CHEAP.delivery.find(([m]) => p >= m)?.[1] ?? 0;
 const CLICK27 = Object.entries(RATES_2027.categories).find(([, c]) => c.click != null)[0];
@@ -224,4 +224,56 @@ test("2027: режим змінено («Звичайний» ↔ «Економ
       assert.throws(() => show({ ...was, "Ціна кінцева": wrong, "Ціна": wrong * 1.25 }, at(to)), /не відповідають погодженій формулі/, name);
     }
   }
+});
+
+// Власник 01.01.2027: «під новий економ ціни став подивись чи немає ніде мінусу якщо є підніми до мін заробітку цін групи».
+const { CARD_PAYOUT_FEE, notMinusWithPayout } = await import("../src/core/pricing.mjs");
+const PAY = { ...NEW, payoutFee: CARD_PAYOUT_FEE }, NO_PAY = { ...NEW, payoutFee: undefined };
+const norm = (p) => CHEAP.profit.find(([m]) => p >= m)?.[1] ?? 0;
+
+test("Пром-оплата −3,5 %: ціна в мінусі піднімається до мінімального заробітку групи, найменшим кроком; хто не в мінусі — без змін", () => {
+  let same = 0, raised = 0;
+  for (const cat of ["142001", "14200386", "14200317", "999999999", CLICK27]) {
+    const row = { "Offer ID": "1", "Категорія Prom ID": cat }, t = terms2027(row, CHEAP.unknownRate);
+    for (const column of [null, "Ціна вручну", "Ціна власника"]) {
+      for (const rrp of [24, 95, 120, 187, 199, 335, 640, 699, 990, 1264, 1499, 1500, 2450, 5500, 9999, 14500, 21000, 90000]) {
+        for (const share of [0.7, 0.85, 0.9, 0.945]) {
+          const r = column ? { ...row, [column]: String(rrp) } : row, drop = Math.round(rrp * share * 100) / 100;
+          const a = rowPrices(r, rrp, true, NO_PAY, null, drop).final, next = rowPrices(r, rrp, true, PAY, null, drop), b = next.final;
+          const left = (p) => p - (t ? prosaleCommission2027(p, t, 0.75) : 0) - 0.97 * drop - fee(p) - 0.035 * p, name = `${cat} ${column} ${rrp} × ${share}: ${a} → ${b}`;
+          assert.ok(b % 4 === 0 && next.base === b * 1.25, name);
+          if (left(a) >= 0) { assert.equal(b, a, name); same++; continue; }
+          assert.ok(b > a && left(b) >= norm(b) - 1e-6 && left(b - 4) < norm(b - 4), `${name}, лишається ${left(b)}`);
+          raised++;
+        }
+      }
+    }
+  }
+  assert.ok(same > 300 && raised > 100, `${same} / ${raised}`);
+});
+
+test("Пром-оплата −3,5 %: постійна ціна з міткою «Економ» — без змін; дропу немає — оцінка 90 % РРЦ; хибний дроп не підніме ціну понад дві РРЦ; без payoutFee правило не діє", () => {
+  const row = { "Offer ID": "1", "Категорія Prom ID": "14200386" }, own = { ...row, "Ціна власника": "2450", [PROSALE_TARIFF_COLUMN]: "Економ" };
+  assert.deepEqual(rowPrices(own, 2450, true, PAY, null, 2400), rowPrices(own, 2450, true, NO_PAY, null, 2400));
+  assert.equal(rowPrices(row, 2450, true, PAY, null, null).final, rowPrices(row, 2450, true, PAY, null, 2450 * 0.9).final);
+  assert.ok(rowPrices(row, 2450, true, PAY, null, 9000).final <= 4900);
+  for (const payoutFee of [undefined, 0]) assert.equal(notMinusWithPayout(1000, 1000, 2000, null, { ...PAY, payoutFee }), 1000);
+  assert.equal(CFG.pricing.payoutFee, CARD_PAYOUT_FEE);
+});
+
+test("Пром-оплату або режим змінено — фід приймає ціни попереднього стану, доки «Ціни» не перерахували рядок; довільну — ні", async () => {
+  const make = await feedCase(), prosaleCategories = { 14200386: "Звичайний" };
+  const states = [["звичайний", undefined], ["економ", undefined], ["економ", CARD_PAYOUT_FEE], ["звичайний", CARD_PAYOUT_FEE]].map(([prosaleMode, payoutFee]) => ({ ...NEW, prosaleMode, payoutFee, prosaleCategories }));
+  let differ = 0;
+  for (const [price, cells] of [[335, {}], [1264, {}], [1899, {}], [2450, {}], [14500, {}], [24000, {}], [2450, { "Ціна вручну": "2500" }], [14500, { "Ціна власника": "15000" }]]) {
+    const { by, show } = make(price, cells), rows = states.map(by);
+    for (const to of states) for (const row of rows) {
+      const offer = show(row, to), name = `${price} ${JSON.stringify(cells)}: ${row["Ціна кінцева"]} за ${to.prosaleMode} / ${to.payoutFee}`;
+      assert.ok(!offer.issue && offer.kind === "published", name);
+      const wrong = Number(row["Ціна кінцева"]) + 1001;
+      assert.throws(() => show({ ...row, "Ціна кінцева": wrong, "Ціна": wrong * 1.25 }, to), /не відповідають погодженій формулі/, name);
+    }
+    if (rows[1]["Ціна кінцева"] !== rows[2]["Ціна кінцева"]) differ++;
+  }
+  assert.ok(differ > 0, "жоден приклад не зачеплено правилом");
 });

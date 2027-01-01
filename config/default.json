@@ -7,7 +7,8 @@
     "rounding": 0.01,
     "whole": true,
     "prosaleRules": "2027",
-    "prosaleMode": "економ"
+    "prosaleMode": "економ",
+    "payoutFee": 0.035
   },
   "supplier": {
     "allowedUrlPattern": "^https://market-tools\\.com\\.ua/",

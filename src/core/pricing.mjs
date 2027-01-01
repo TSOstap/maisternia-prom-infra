@@ -92,6 +92,9 @@ function fromFinal0(final0, available, pricing, prosale) {
   };
 }
 
+/** Значення таблиці [від якої ціни, грн] для ціни p; таблиця — від більшої ціни до меншої. */
+const band = (table, p) => table.find(([min]) => p >= min)?.[1] ?? 0;
+
 /** Крок «Ціни кінцевої» без копійок: знижка 20 % → 4 грн. */
 export const finalStep = (pricing) => mtMoney(wholeStep(pricing.discount) * (1 - pricing.discount / 100));
 
@@ -106,9 +109,8 @@ export const finalStep = (pricing) => mtMoney(wholeStep(pricing.discount) * (1 -
  *  скрізь, де заробіток уже не менший за норму; де менший — ціна піднімається з тим самим кроком, доки норма не набереться. */
 export function cheapFinal(rrp, drop, rate, pricing, k = 1) {
   const c = pricing.cheap, step = finalStep(pricing);
-  const from = (table, p) => table.find(([min]) => p >= min)?.[1] ?? 0; // таблиці — від більшої ціни до меншої
   const buy = c.purchase * (Number.isFinite(drop) && drop > 0 ? drop : rrp * c.dropShare);
-  const enough = (p) => p - prosaleCommission(p, rate, k) - buy - from(c.delivery, p) >= from(c.profit, p) - 1e-9;
+  const enough = (p) => p - prosaleCommission(p, rate, k) - buy - band(c.delivery, p) >= band(c.profit, p) - 1e-9;
   let p = cheapFloor(rrp, rate, pricing, k);
   while (!enough(p) && p + step <= rrp * c.maxRaise) p += step;
   return mtMoney(p);
@@ -145,10 +147,30 @@ export function sameProfit2027(final0, terms, pricing, usual = null) {
   return p;
 }
 
+/** Скільки знімають із виплати Пром-оплати на картку, частка суми замовлення (кабінет Prom, «Картки компанії»: 3,5 %). */
+export const CARD_PAYOUT_FEE = 0.035;
+
+/** Рішення власника 01.01.2027: «під новий економ ціни став подивись чи немає ніде мінусу якщо є підніми до мін заробітку цін групи».
+ *  Покупець платить Пром-оплатою — з виплати знімають ще pricing.payoutFee. Якщо з ціни final після комісії 2027 року, закупівлі,
+ *  «Дешевої доставки» і цієї виплати виходить мінус, ціна піднімається кроком 4 грн, доки не лишиться мінімальний заробіток групи цін
+ *  (pricing.cheap.profit). Хто не в мінусі — без змін. Дропу немає — оцінка dropShare × РРЦ; не вище maxRaise × РРЦ, як у cheapFinal.
+ *  Без pricing.payoutFee (Пром-оплату вимкнено) правило не діє. */
+export function notMinusWithPayout(final, rrp, drop, terms, pricing) {
+  const { payoutFee, cheap } = pricing;
+  if (!(payoutFee > 0) || !cheap) return final;
+  const step = finalStep(pricing), factor = modeFactor2027(pricing);
+  const buy = cheap.purchase * (Number.isFinite(drop) && drop > 0 ? drop : rrp * cheap.dropShare);
+  const left = (p) => p - (terms ? prosaleCommission2027(p, terms, factor) : 0) - buy - band(cheap.delivery, p) - payoutFee * p;
+  if (left(final) >= -1e-9) return final;
+  let p = final;
+  while (left(p) < band(cheap.profit, p) - 1e-9 && p + step <= rrp * cheap.maxRaise) p = mtMoney(p + step);
+  return p;
+}
+
 /** Ціни рядка за умовами ProSale 2027: спершу звичайна ціна (усі правила 2026, тариф «Економ»), тоді sameProfit2027. Тариф рядка впливає
  *  лише на «Ціну власника»: з міткою «Економ» вона постійна, покупець бачить її без змін; без мітки — піднімається так само, як решта
  *  (рішення власника 30.12.2026 для 167 товарів сезонної акції: «онови йому тариф на звичайний зміни ціну» — інакше 1 січня вони впали б
- *  назад). pricing.prosaleOwnerPrices = true → піднімаються всі. */
+ *  назад). pricing.prosaleOwnerPrices = true → піднімаються всі. Наприкінці — notMinusWithPayout (постійних цін не стосується). */
 function rowPrices2027(row, rrp, available, pricing, drop) {
   const rules2026 = { ...pricing, prosaleRules: undefined };
   const now = rowPrices(row, rrp, available, rules2026, null, drop);
@@ -156,7 +178,7 @@ function rowPrices2027(row, rrp, available, pricing, drop) {
   if (now.rule.kind === "owner" && keepOwner) return now;
   const terms = terms2027(row, pricing.cheap?.unknownRate), tariff = terms && tariff2026(pricing, terms);
   const usual = tariff?.k > 1 ? rowPrices(row, rrp, available, rules2026, tariff, drop).final : null;
-  const final = sameProfit2027(now.final, terms, pricing, usual);
+  const final = notMinusWithPayout(sameProfit2027(now.final, terms, pricing, usual), rrp, drop, terms, pricing);
   return final === now.final ? now : { ...now, final, base: mtMoney(final / (1 - pricing.discount / 100)) };
 }
 
