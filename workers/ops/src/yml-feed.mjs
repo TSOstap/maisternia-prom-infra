@@ -197,9 +197,10 @@ export async function syncFeed({ feed, reader, cc, now = Date.now(), config = co
     if (!id || hold.has(id) || cc.removed.has(id) || cc.held.has(id) || mtText(r[PRESENCE_COLUMN]).trim() === PRESENCE.GONE) continue;
     byId.set(id, r);
   }
-  const updates = [], changed = [], gone = [];
+  const updates = [], gone = [];
   let skipped = 0, seen = 0;
-  // Пачки по одній: змінені offer — у пам'яті лише змінені пачки (записуються одним рядком кожна).
+  // Пачки по одній: змінена записується одразу, у пам'яті — лише одна. 01.01.2027: 1 255 змін зачепили майже весь фід (понад 100 МБ), сервер
+  // (128 МБ) обривав завдання, і фід лишався зі старими цінами. Обірветься посередині — наступне оновлення продовжить із того самого місця.
   feed.eachChunk(meta.ver, (c) => {
     let touched = false;
     c.ids.forEach((id, i) => {
@@ -210,14 +211,11 @@ export async function syncFeed({ feed, reader, cc, now = Date.now(), config = co
       try { next = patchOfferLive(c.offers[i], r, { pricing, inStock: config.yml.readyToShip === true }); } catch { skipped++; return; }
       if (next !== c.offers[i]) { if (isAvailable(c.offers[i]) && !isAvailable(next)) gone.push(id); c.offers[i] = next; updates.push(id); touched = true; }
     });
-    if (touched) changed.push(c);
+    // changedAt — разом із пачкою: автоімпорт побачить зміну, навіть якщо оновлення обірветься.
+    if (touched) feed.tx(() => { feed.putChunk(meta.ver, c.ord, c.ids, c.offers); feed.putMeta({ ...feed.meta(), changedAt: now }); });
   });
   const notPublished = byId.size - seen;
-  feed.tx(() => {
-    for (const c of changed) feed.putChunk(meta.ver, c.ord, c.ids, c.offers);
-    if (updates.length) feed.putMeta({ ...feed.meta(), changedAt: now, lastSync: { at: now, patched: updates.length } });
-    else feed.putMeta({ ...feed.meta(), lastSync: { at: now, patched: 0 } });
-  });
+  feed.tx(() => feed.putMeta({ ...feed.meta(), lastSync: { at: now, patched: updates.length } }));
   return { patched: updates.length, skipped, notPublished, gone };
 }
 

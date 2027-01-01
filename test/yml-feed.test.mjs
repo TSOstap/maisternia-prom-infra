@@ -185,3 +185,39 @@ test("25.11: список зниклих з наявності — і після
   const b2 = await buildFeed({ feed, reader: reader(b), cc: cc0(), now: NOW + 120_000, config });
   assert.deepEqual(b2.gone, [ids[6]], "у збірці — лише нове зникнення, 5-й уже був «немає»");
 });
+
+// 01.01.2027: постачальник змінив 1 419 цін одразу — оновлення тримало всі змінені пачки в пам'яті, сервер (128 МБ) його обірвав.
+test("масова зміна цін: кожна змінена пачка записується одразу; обрив посередині — наступне оновлення доробляє решту", { skip }, async () => {
+  const b = book(), feed = db(), rows = rowsOf(b), ids = rows.map((r) => mtText(r["Offer ID"]));
+  feed.setHold([]);
+  const { ver } = await buildFeed({ feed, reader: reader(b), cc: cc0(), now: NOW, config, chunkRows: 12, chunkBytes: 40000 });
+  const packs = feed.rows("SELECT COUNT(*) AS n FROM yml_chunk WHERE ver = ?", ver)[0].n;
+  assert.ok(packs >= 4, `пачок ${packs}`);
+  const h = b[MAIN][0], col = (k) => h.indexOf(k);
+  rows.forEach((row, i) => {
+    const nr = setLive(row, { price: Number(row["Ціна постачальника"]) + 35, available: row["Наявність"] === "+", qty: "" });
+    for (const k of ["Ціна постачальника", "Ціна", "Ціна кінцева", "Знижка", "Наявність", "Кількість постачальника"]) b[MAIN][i + 1][col(k)] = nr[k];
+  });
+
+  // Порядок дій: прочитав пачку → записав її → лише тоді наступна. Отже, у пам'яті не більше однієї зміненої пачки.
+  const order = [], put = feed.putChunk.bind(feed), each = feed.eachChunk.bind(feed);
+  feed.eachChunk = (v, fn) => each(v, (c) => { order.push("читання " + c.ord); fn(c); });
+  let writes = 0, breakAfter = 2;
+  feed.putChunk = (v, ord, ...rest) => { if (++writes > breakAfter) throw new Error("сервер обірвав завдання"); order.push("запис " + ord); put(v, ord, ...rest); };
+  await assert.rejects(syncFeed({ feed, reader: reader(b), cc: cc0(), now: NOW + 60_000, config }), /обірвав/);
+  assert.deepEqual(order.slice(0, 4).map((x) => x.split(" ")[0]), ["читання", "запис", "читання", "запис"]);
+  assert.equal(feed.meta().changedAt, NOW + 60_000, "автоімпорт бачить зміну й після обриву");
+
+  breakAfter = Infinity;
+  const s = await syncFeed({ feed, reader: reader(b), cc: cc0(), now: NOW + 120_000, config });
+  assert.ok(s.patched > 0 && s.patched < ids.length, `решта: ${s.patched} із ${ids.length}`);
+  assert.deepEqual(feed.meta().lastSync, { at: NOW + 120_000, patched: s.patched });
+  // Підсумок такий самий, як у повній збірці з нової таблиці.
+  const whole = db();
+  whole.setHold([]);
+  await buildFeed({ feed: whole, reader: reader(b), cc: cc0(), now: NOW, config, chunkRows: 12, chunkBytes: 40000 });
+  assert.deepEqual([...offersById(await served(feed))], [...offersById(await served(whole))]);
+  const again = await syncFeed({ feed, reader: reader(b), cc: cc0(), now: NOW + 180_000, config });
+  assert.equal(again.patched, 0);
+  assert.equal(feed.meta().changedAt, NOW + 120_000, "без змін — дата зміни та сама");
+});
