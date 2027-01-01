@@ -163,6 +163,8 @@ function expectedPrices(r, price, available, pricing) {
   if (plain !== pricing) bases.push(plain);
   // 01.01.2027 (умови ProSale 2027): ціни за правилами 2026 року (з тодішньою націнкою тарифу) погоджені, доки «Ціни» не перерахували рядок.
   if (pricing.prosaleRules) bases.push({ ...pricing, prosaleRules: undefined }, { ...plain, prosaleRules: undefined });
+  // Режим ProSale 2027 змінено («Звичайний» ↔ «Економ») — ціни за обома режимами погоджені, доки «Ціни» не перерахували рядок.
+  if (isRules2027(pricing)) for (const prosaleMode of ["економ", "звичайний"]) bases.push({ ...pricing, prosaleMode });
   if (pricing.extra !== DEFAULT_PRICING.extra) bases.push({ ...plain, extra: DEFAULT_PRICING.extra });
   for (const pr of bases.flatMap((b) => (b.whole === true ? [b, { ...b, whole: false }] : [b]))) {
     const tariff = prosaleFor(r, pr);

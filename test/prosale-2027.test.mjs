@@ -207,3 +207,21 @@ test("01.01.2027: фід приймає ціни з націнкою «Звич�
     }
   }
 });
+
+// Власник 01.01.2027: «якщо завтра дадуть статус топ продавця поставимо на економ». Ціни від 10 000 грн на «Звичайному» 2027 не збігаються з
+// жодною ціною 2026 року, тож без цього фід між викладкою сервера і «Цінами» прибрав би ці товари з продажу.
+test("2027: режим змінено («Звичайний» ↔ «Економ») — фід приймає ціни попереднього режиму, доки «Ціни» не перерахували рядок; довільну — ні", async () => {
+  const make = await feedCase(), prosaleCategories = { 14200386: "Звичайний" };
+  const at = (prosaleMode) => ({ ...NEW, prosaleMode, prosaleCategories });
+  for (const [from, to] of [["звичайний", "економ"], ["економ", "звичайний"]]) {
+    for (const [price, cells] of [[335, {}], [1264, {}], [2450, {}], [14500, {}], [24000, {}], [14500, { "Ціна власника": "15000" }]]) {
+      const { by, show } = make(price, cells), was = by(at(from)), will = by(at(to)), name = `${from} → ${to} ${price} ${JSON.stringify(cells)}`;
+      for (const row of [was, will]) {
+        const offer = show(row, at(to));
+        assert.ok(!offer.issue && offer.kind === "published", `${name}: ${row["Ціна кінцева"]}`);
+      }
+      const wrong = Number(was["Ціна кінцева"]) + 1001;
+      assert.throws(() => show({ ...was, "Ціна кінцева": wrong, "Ціна": wrong * 1.25 }, at(to)), /не відповідають погодженій формулі/, name);
+    }
+  }
+});

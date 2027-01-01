@@ -27,8 +27,8 @@ test("№ 87: конфіг увімкнено (whole), решта формули
   const { prosaleRules, prosaleMode, ...formula } = CONFIG.pricing;
   assert.equal(formula.whole, true);
   assert.deepEqual({ ...formula, whole: undefined }, { ...DEFAULT_PRICING, whole: undefined });
-  // 01.01.2027: умови ProSale 2027 увімкнено, у кабінеті «Звичайний» («Економ» недоступний).
-  assert.deepEqual([prosaleRules, prosaleMode], ["2027", "звичайний"]);
+  // 01.01.2027: умови ProSale 2027 увімкнено; режим — як у кабінеті: «Економ», коли є статус топ-продавця (власник 01.01).
+  assert.deepEqual([prosaleRules, prosaleMode], ["2027", "економ"]);
 });
 
 test("17.12.2026: робочий шлях (productionConfig) — надбавка −5, решта формули з конфігу; еталонний конфіг лишається +5", () => {

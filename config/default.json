@@ -7,7 +7,7 @@
     "rounding": 0.01,
     "whole": true,
     "prosaleRules": "2027",
-    "prosaleMode": "звичайний"
+    "prosaleMode": "економ"
   },
   "supplier": {
     "allowedUrlPattern": "^https://market-tools\\.com\\.ua/",
