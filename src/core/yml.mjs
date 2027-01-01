@@ -153,6 +153,9 @@ function expectedPrices(r, price, available, pricing) {
   // Рішення власника 16.11 (№ 63): правило рядка («Ціна власника» / «Ціна вручну» — як нова РРЦ) — основний варіант.
   const dr = Number(String(r["Дроп-ціна"] ?? "").replace(",", ".")), drop = dr > 0 ? dr : null; // «Дроп-ціна» — захист «нижче дропу», як у «Цінах»
   const own = rowPrices(r, price, available, pricing, ps, drop);
+  const same = (e) => Number(r["Ціна"]) === e.base && Number(r["Ціна кінцева"]) === e.final;
+  // Майже всі рядки вже за чинним правилом — решту варіантів не рахуємо: інакше оновлення фіду на сервері вдвічі довше (01.01.2027, № 202).
+  if (same(own)) return own;
   const variants = [own], bare = { ...r, ...NO_OWNER_PRICES };
   // № 87 (ціни без копійок): перехідний стан — «Ціни» ще не перерахували рядок, чинні ціни з копійками теж погоджені (не ізолюємо товар).
   // 17.12.2026 (надбавка −5 замість +5, рішення власника): так само — ціни за попередньою надбавкою (+5, DEFAULT_PRICING) погоджені,
@@ -180,7 +183,6 @@ function expectedPrices(r, price, available, pricing) {
       if (tariff) variants.push(rowPrices(bare, price, available, pr, null, drop));
     }
   }
-  const same = (e) => Number(r["Ціна"]) === e.base && Number(r["Ціна кінцева"]) === e.final;
   const hit = variants.find(same);
   if (hit) return hit;
   // Правило pricing.cheap залежить ще й від ставки комісії та дропу: змінено категорію, тариф чи файл ставок або «Оновити товари» порахували
